@@ -1,7 +1,7 @@
 // Service worker: rende l'app installabile e utilizzabile offline.
 // Strategia "stale-while-revalidate": risponde subito dalla cache e aggiorna in background.
 // Quando cambi i file, aumenta il numero di versione qui sotto.
-const CACHE = 'br-v13';
+const CACHE = 'br-v14';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'audio.js', 'audio-worker.js', 'config.js', 'manifest.webmanifest',
   'vendor/jszip.min.js', 'vendor/epub.min.js', 'vendor/supabase.js', 'vendor/lame.min.js',

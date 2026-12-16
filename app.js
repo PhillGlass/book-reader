@@ -937,7 +937,17 @@ const Reader = {
       @media (hover: none) { body { cursor: pointer; } }
       ::highlight(brterm) { background-color: ${prefs.highlightTerms ? th.hl : 'transparent'}; }
     `;
-    this.alignContent(contents);
+    this.scheduleAlign(contents);
+  },
+  /** Su Safari il foglio di stile del libro può arrivare dopo: il controllo dell'allineamento si ripete. */
+  scheduleAlign(contents) {
+    const run = () => { try { if (contents.document && contents.document.body) this.alignContent(contents); } catch (e) { } };
+    run();
+    const doc = contents.document; if (!doc) return;
+    doc.querySelectorAll('link[rel~="stylesheet"], style').forEach(l => l.addEventListener('load', run, { once: true }));
+    if (contents.window) contents.window.addEventListener('load', run, { once: true });
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(run).catch(() => {});
+    [120, 500, 1200, 2500].forEach(ms => setTimeout(run, ms));
   },
 
   /* ----- termini cliccabili: evidenziati senza modificare il testo del libro ----- */
