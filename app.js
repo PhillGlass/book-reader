@@ -511,7 +511,7 @@ function linkifyEntities(root, excludeId) {
     const txt = node.nodeValue; T.re.lastIndex = 0;
     let m, last = 0; const frag = document.createDocumentFragment(); let changed = false;
     while ((m = T.re.exec(txt))) {
-      const id = T.map.get(m[1]); if (!id || id === excludeId) continue;
+      const id = T.map.get(unshy(m[1])); if (!id || id === excludeId) continue;
       frag.append(txt.slice(last, m.index));
       frag.append(h('a', { class: 'ent', href: '#', onclick: e => { e.preventDefault(); Panels.card(id, true); } }, m[1]));
       last = m.index + m[1].length; changed = true;
@@ -795,8 +795,9 @@ const Reader = {
     this.ready = false; this.curChapter = 0; this.endDismissed = null; this._terms = null;
 
     this.book = ePub(await blob.arrayBuffer());
-    this.book.spine.hooks.content.register(stripScripts);
+    this.book.spine.hooks.content.register(doc => { stripScripts(doc); Hyph.apply(doc); });
     await this.book.ready;
+    await Hyph.prepare((this.book.packaging.metadata || {}).language);
     await this.reloadCompanion(meta, true);
     this.buildChapters();
     if (meta.chapterCount !== this.chapters.length) { meta.chapterCount = this.chapters.length; DB.put('meta', meta); }
@@ -936,7 +937,7 @@ const Reader = {
       a, a * { color: ${th.link} !important; }
       p, li, blockquote, dd, dt, div { line-height: ${prefs.lineHeight} !important; }
       p, li, blockquote, dd { font-size: 1em !important; }
-      p, li, blockquote, dd { -webkit-hyphens: auto; hyphens: auto; }
+      p, li, blockquote, dd { -webkit-hyphens: ${Hyph.fn ? 'manual' : 'auto'}; hyphens: ${Hyph.fn ? 'manual' : 'auto'}; }
       ${font ? `body, p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, em, strong, i, b { font-family: ${font} !important; }` : ''}
       img, svg { max-width: 100% !important; height: auto; }
       html, body { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
@@ -975,7 +976,8 @@ const Reader = {
     const map = new Map();
     for (const it of items) if (!it.variant && !map.has(it.text)) map.set(it.text, it.id);
     for (const it of items) if (it.variant && !map.has(it.text)) map.set(it.text, it.id); // le varianti non scavalcano i nomi veri
-    const re = new RegExp('(?<![\\p{L}\\p{N}])(' + [...map.keys()].map(reEsc).join('|') + ')(?![\\p{L}\\p{N}])', 'gu');
+    const pat = k => [...k].map(reEsc).join('\\u00AD?'); // il nome si riconosce anche se contiene trattini invisibili
+    const re = new RegExp('(?<![\\p{L}\\p{N}])(' + [...map.keys()].map(pat).join('|') + ')(?![\\p{L}\\p{N}])', 'gu');
     return (this._terms = { re, map });
   },
   applyTerms(contents) {
@@ -992,7 +994,7 @@ const Reader = {
         T.re.lastIndex = 0; let m;
         while ((m = T.re.exec(txt))) {
           const rg = doc.createRange(); rg.setStart(node, m.index); rg.setEnd(node, m.index + m[1].length);
-          contents._brRanges.push({ range: rg, id: T.map.get(m[1]) });
+          contents._brRanges.push({ range: rg, id: T.map.get(unshy(m[1])) });
         }
       }
     }
@@ -1063,7 +1065,7 @@ const Reader = {
     return null;
   },
   async loadLocations() {
-    const key = this.meta.id + ':loc', book = this.book;
+    const key = this.meta.id + ':loc2', book = this.book;
     const cached = await DB.get('kv', key);
     if (cached) book.locations.load(cached);
     else { await sleep(800); if (book !== this.book) return; await book.locations.generate(1400); if (book !== this.book) return; DB.put('kv', book.locations.save(), key); }
@@ -1150,7 +1152,7 @@ const Reader = {
     if (ex) this.meta.bookmarks = this.meta.bookmarks.filter(b => b !== ex);
     else {
       let excerpt = '';
-      try { const rg = await this.book.getRange(this.loc.start.cfi); excerpt = rg ? ((rg.startContainer.textContent || '').slice(rg.startOffset, rg.startOffset + 90)).trim() : ''; } catch (e) { }
+      try { const rg = await this.book.getRange(this.loc.start.cfi); excerpt = rg ? unshy((rg.startContainer.textContent || '').slice(rg.startOffset, rg.startOffset + 100)).trim() : ''; } catch (e) { }
       const ch = this.chapter(this.curChapter);
       this.meta.bookmarks.push({ id: uuid(), cfi: this.loc.start.cfi, chapter: this.curChapter, label: ch ? ch.title : '', excerpt, percent: this.percent(), createdAt: nowISO() });
     }
@@ -1176,6 +1178,7 @@ const Reader = {
     const sel = this.selection; if (!sel) return;
     let text = '';
     try { text = (await this.book.getRange(sel.cfi)).toString().trim(); } catch (e) { text = sel.contents.window.getSelection().toString().trim(); }
+    text = unshy(text);
     if (act === 'close') { sel.contents.window.getSelection().removeAllRanges(); this.hideSelBar(); return; }
     if (act === 'card') { this.hideSelBar(); Panels.lookup(text); return; }
     if (act === 'aplay' || act === 'aanchor') { sel.contents.window.getSelection().removeAllRanges(); this.hideSelBar(); return act === 'aplay' ? Player.playFromCfi(sel.cfi) : Player.anchorAt(sel.cfi); }
@@ -1189,6 +1192,38 @@ const Reader = {
   },
 };
 
+/* ===================================================== SILLABAZIONE */
+/* Safari sillaba da solo solo il testo giustificato: per avere la sillabazione anche a bandiera
+   si inseriscono nel testo dei trattini invisibili (U+00AD), secondo le regole della lingua del libro. */
+const SHY = '\u00AD';
+const unshy = t => String(t || '').replace(/\u00AD/g, '');
+const Hyph = {
+  fn: null, key: null,
+  langs: { it: ['it', 'It'], en: ['en-us', 'EnUs'], 'en-gb': ['en-gb', 'EnGb'], fr: ['fr', 'Fr'], de: ['de-1996', 'De1996'], es: ['es', 'Es'], pt: ['pt', 'Pt'] },
+  load(src) { return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error('non caricato: ' + src)); document.head.append(s); }); },
+  /** Prepara le regole per la lingua del libro; senza regole resta la sillabazione del browser. */
+  async prepare(lang) {
+    lang = String(lang || 'it').toLowerCase().replace('_', '-');
+    const key = this.langs[lang] ? lang : (this.langs[lang.slice(0, 2)] ? lang.slice(0, 2) : null);
+    if (!key) { this.fn = null; this.key = null; return null; }
+    if (this.key === key && this.fn) return this.fn;
+    try {
+      const [file, glob] = this.langs[key];
+      if (!window.createHyphenator) await this.load('vendor/hyphen/hyphen.js');
+      if (!window['hyphenationPatterns' + glob]) await this.load(`vendor/hyphen/patterns/${file}.js`);
+      this.fn = window.createHyphenator(window['hyphenationPatterns' + glob], { hyphenChar: SHY, async: false });
+      this.key = key;
+    } catch (e) { console.warn('sillabazione', e); this.fn = null; this.key = null; }
+    return this.fn;
+  },
+  apply(doc) {
+    if (!this.fn || !doc || !doc.body) return;
+    const w = doc.createTreeWalker(doc.body, 4, { acceptNode: n => (n.parentNode && /^(SCRIPT|STYLE|PRE|CODE|KBD|SAMP|TT)$/i.test(n.parentNode.nodeName) ? 2 : 1) });
+    const nodes = []; let n; while ((n = w.nextNode())) if (/[\p{L}]{5,}/u.test(n.nodeValue) && !n.nodeValue.includes(SHY)) nodes.push(n);
+    for (const node of nodes) { try { node.nodeValue = this.fn(node.nodeValue); } catch (e) { } }
+  },
+};
+
 /** Toglie dai capitoli qualsiasi script o gestore inline del libro (sicurezza). */
 function stripScripts(doc) {
   if (!doc || !doc.querySelectorAll) return;
@@ -1198,6 +1233,30 @@ function stripScripts(doc) {
       if (/^on/i.test(a.name) || (/^(href|src|xlink:href)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
     }
   });
+}
+
+/** Cerca nel capitolo ignorando maiuscole e trattini invisibili; restituisce [{cfi, excerpt}]. */
+function searchSection(item, q) {
+  const doc = item.document; if (!doc || !doc.body) return [];
+  const map = []; let text = '';
+  const w = doc.createTreeWalker(doc.body, 4);
+  let node;
+  while ((node = w.nextNode())) {
+    const v = node.nodeValue;
+    for (let i = 0; i < v.length; i++) { if (v[i] === SHY) continue; text += v[i]; map.push([node, i]); }
+  }
+  const hay = text.toLowerCase(), needle = unshy(q).toLowerCase().trim();
+  const out = []; if (!needle) return out;
+  let pos = hay.indexOf(needle);
+  while (pos >= 0 && out.length < 200) {
+    const a = map[pos], b = map[pos + needle.length - 1];
+    try {
+      const r = doc.createRange(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1] + 1);
+      out.push({ cfi: new ePub.CFI(r, item.cfiBase).toString(), excerpt: text.slice(Math.max(0, pos - 45), pos + needle.length + 45).replace(/\s+/g, ' ') });
+    } catch (e) { }
+    pos = hay.indexOf(needle, pos + needle.length);
+  }
+  return out;
 }
 
 function flattenToc(items, depth = 0, out = []) {
@@ -1521,7 +1580,7 @@ const Panels = {
         const results = [];
         for (const item of Reader.book.spine.spineItems) {
           if (my !== token) return;
-          try { await item.load(Reader.book.load.bind(Reader.book)); item.find(q).forEach(r => results.push({ ...r, index: item.index })); item.unload(); } catch (e) { }
+          try { await item.load(Reader.book.load.bind(Reader.book)); searchSection(item, q).forEach(r => results.push({ ...r, index: item.index })); item.unload(); } catch (e) { console.warn(e); }
           if (results.length >= 200) break;
         }
         if (my !== token) return;
@@ -1785,7 +1844,7 @@ function sectionText(doc) {
   if (!doc || !doc.body) return '';
   const blocks = doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, dt, dd');
   let t = blocks.length ? [...blocks].filter(b => !b.querySelector('p, li')).map(b => b.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n') : doc.body.textContent;
-  return t.replace(/\n{3,}/g, '\n\n').trim();
+  return unshy(t).replace(/\n{3,}/g, '\n\n').trim();
 }
 const slug = s => String(s || 'libro').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
 async function copyOrSave(text, name) {
