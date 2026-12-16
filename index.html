@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f7f3ea">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Book Reader">
+<title>Book Reader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="theme-light">
+
+<!-- ============ LIBRERIA ============ -->
+<section id="library" class="view">
+  <header class="lib-header">
+    <h1>Libreria</h1>
+    <div class="lib-actions">
+      <span id="syncBadge" class="sync-badge" title="Sincronizzazione"></span>
+      <button class="icon-btn" id="btnAccount" aria-label="Account e impostazioni">⚙︎</button>
+    </div>
+  </header>
+  <div id="installHint" class="install-hint" hidden></div>
+  <div id="bookGrid" class="book-grid"></div>
+  <div id="emptyLib" class="empty" hidden>
+    <p class="empty-title">Nessun libro ancora</p>
+    <p>Carica un file EPUB senza DRM per iniziare.</p>
+  </div>
+  <button id="btnAddBook" class="fab" aria-label="Aggiungi libro">＋</button>
+</section>
+
+<!-- ============ LETTORE ============ -->
+<section id="reader" class="view" hidden>
+  <div id="runHead" class="run-head"></div>
+  <button id="bmRibbon" class="bm-ribbon" aria-label="Aggiungi segnalibro"><span></span></button>
+  <div id="viewer"></div>
+  <div id="runFoot" class="run-foot"><span id="footLeft"></span><span id="footRight"></span></div>
+
+  <div id="topBar" class="bar top-bar">
+    <button class="icon-btn" id="btnBack" aria-label="Libreria">‹</button>
+    <div class="bar-title" id="barTitle"></div>
+    <button class="icon-btn" id="btnSearch" aria-label="Cerca"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
+    <button class="icon-btn" id="btnStyle" aria-label="Aspetto">Aa</button>
+  </div>
+  <div id="bottomBar" class="bar bottom-bar">
+    <input type="range" id="progressSlider" min="0" max="1000" value="0" aria-label="Posizione nel libro">
+    <div class="bottom-buttons">
+      <button id="btnToc"><span>☰</span>Indice</button>
+      <button id="btnSummaries"><span>✎</span>Riassunti</button>
+      <button id="btnCards"><span>◉</span>Schede</button>
+      <button id="btnMarks"><span>★</span>Segni</button>
+    </div>
+  </div>
+
+  <div id="chapterEnd" class="chapter-end" hidden>
+    <div id="chapterEndText"></div>
+    <div class="row">
+      <button class="btn ghost" id="chapterEndNo">Annulla</button>
+      <button class="btn primary" id="chapterEndYes">Conferma</button>
+    </div>
+  </div>
+
+  <button id="plFab" class="pl-fab" hidden aria-label="Apri il lettore audio"><span>🎧</span></button>
+
+  <div id="player" class="player" hidden>
+    <div class="pl-top">
+      <button class="pl-btn" id="plBack" aria-label="Indietro 15 secondi">↺<small>15</small></button>
+      <button class="pl-btn pl-play" id="plPlay" aria-label="Riproduci">▶</button>
+      <button class="pl-btn" id="plFwd" aria-label="Avanti 15 secondi">↻<small>15</small></button>
+      <div class="pl-info">
+        <div class="pl-title" id="plTitle"></div>
+        <input type="range" id="plSeek" min="0" max="1000" value="0" aria-label="Posizione audio">
+        <div class="pl-time"><span id="plCur">0:00</span><span id="plDur">0:00</span></div>
+      </div>
+    </div>
+    <div class="pl-bottom">
+      <button id="plRate">1×</button>
+      <button id="plHere">⇢ Da qui</button>
+      <button id="plFollow">Segui</button>
+      <button id="plAlign">Allinea</button>
+      <button id="plClose" aria-label="Chiudi lettore">✕</button>
+    </div>
+  </div>
+
+  <div id="selBar" class="sel-bar" hidden>
+    <button data-act="hl">Evidenzia</button>
+    <button data-act="note">Nota</button>
+    <button data-act="card">Cerca scheda</button>
+    <button data-act="aplay" class="sel-audio" hidden>▶ Ascolta da qui</button>
+    <button data-act="aanchor" class="sel-audio" hidden>🎧 L'audio è qui</button>
+    <button data-act="close" aria-label="Chiudi">✕</button>
+  </div>
+</section>
+
+<!-- ============ PANNELLO (bottom sheet) ============ -->
+<div id="sheetBackdrop" class="backdrop" hidden></div>
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-handle"></div>
+  <header class="sheet-header">
+    <button class="icon-btn" id="sheetBack" aria-label="Indietro" hidden>‹</button>
+    <h2 id="sheetTitle"></h2>
+    <button class="icon-btn" id="sheetClose" aria-label="Chiudi">✕</button>
+  </header>
+  <div id="sheetBody" class="sheet-body"></div>
+</div>
+
+<!-- ============ DIALOG ============ -->
+<div id="dialogBackdrop" class="backdrop dialog-backdrop" hidden>
+  <div class="dialog" role="dialog" aria-modal="true">
+    <h3 id="dialogTitle"></h3>
+    <div id="dialogBody"></div>
+    <div class="row" id="dialogButtons"></div>
+  </div>
+</div>
+
+<!-- Immagine a tutto schermo -->
+<div id="lightbox" class="lightbox" hidden><img alt=""></div>
+
+<div id="toast" class="toast" hidden></div>
+
+<input type="file" id="fileEpub" hidden>
+<input type="file" id="fileCompanion" accept=".zip,.json,application/zip,application/json" hidden>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/epub.min.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script src="audio.js"></script>
+</body>
+</html>
