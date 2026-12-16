@@ -907,6 +907,19 @@ const Reader = {
     if (prefs.flow === 'paginated') { if (x < W * 0.28) return this.prev(); if (x > W * 0.72) return this.next(); }
     this.toggleChrome(true);
   },
+  /** Allineamento: giustificato ↔ a sinistra solo per il testo normale; centrato e a destra restano dell'editore. */
+  alignContent(contents) {
+    const doc = contents.document, win = contents.window;
+    if (!doc || !doc.body) return;
+    doc.querySelectorAll('[data-br-align]').forEach(el => { el.style.removeProperty('text-align'); el.removeAttribute('data-br-align'); });
+    const want = prefs.justify ? 'justify' : 'left';
+    const els = [doc.body, ...doc.body.querySelectorAll('p, div, li, blockquote, dd, dt, section, article')];
+    for (const el of els) {
+      const a = win.getComputedStyle(el).textAlign;
+      const change = prefs.justify ? (a === 'left' || a === 'start') : a === 'justify';
+      if (change) { el.style.setProperty('text-align', want, 'important'); el.setAttribute('data-br-align', ''); }
+    }
+  },
   styleContent(contents) {
     const st = contents.document.getElementById('br-user'); if (!st) return;
     const th = THEMES[themeKey()], font = FONTS[prefs.font].css;
@@ -917,13 +930,14 @@ const Reader = {
       a, a * { color: ${th.link} !important; }
       p, li, blockquote, dd, dt, div { line-height: ${prefs.lineHeight} !important; }
       p, li, blockquote, dd { font-size: 1em !important; }
-      ${prefs.justify ? 'p { text-align: justify !important; -webkit-hyphens: auto; hyphens: auto; }' : ''}
+      ${prefs.justify ? 'p { -webkit-hyphens: auto; hyphens: auto; }' : 'p { -webkit-hyphens: manual; hyphens: manual; }'}
       ${font ? `body, p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, em, strong, i, b { font-family: ${font} !important; }` : ''}
       img, svg { max-width: 100% !important; height: auto; }
       html, body { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
       @media (hover: none) { body { cursor: pointer; } }
       ::highlight(brterm) { background-color: ${prefs.highlightTerms ? th.hl : 'transparent'}; }
     `;
+    this.alignContent(contents);
   },
 
   /* ----- termini cliccabili: evidenziati senza modificare il testo del libro ----- */
