@@ -911,6 +911,12 @@ const Reader = {
   alignContent(contents) {
     const doc = contents.document, win = contents.window;
     if (!doc || !doc.body) return;
+    // la sillabazione richiede la lingua del testo: se il capitolo non la dichiara, si usa quella del libro
+    const html = doc.documentElement;
+    if (!html.getAttribute('lang') && !html.getAttribute('xml:lang')) {
+      const md = (this.book && this.book.packaging && this.book.packaging.metadata) || {};
+      html.setAttribute('lang', (md.language || 'it').split(/[ ,;]/)[0]);
+    }
     doc.querySelectorAll('[data-br-align]').forEach(el => { el.style.removeProperty('text-align'); el.removeAttribute('data-br-align'); });
     const want = prefs.justify ? 'justify' : 'left';
     const els = [doc.body, ...doc.body.querySelectorAll('p, div, li, blockquote, dd, dt, section, article')];
@@ -930,7 +936,7 @@ const Reader = {
       a, a * { color: ${th.link} !important; }
       p, li, blockquote, dd, dt, div { line-height: ${prefs.lineHeight} !important; }
       p, li, blockquote, dd { font-size: 1em !important; }
-      ${prefs.justify ? 'p { -webkit-hyphens: auto; hyphens: auto; }' : 'p { -webkit-hyphens: manual; hyphens: manual; }'}
+      p, li, blockquote, dd { -webkit-hyphens: auto; hyphens: auto; }
       ${font ? `body, p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, em, strong, i, b { font-family: ${font} !important; }` : ''}
       img, svg { max-width: 100% !important; height: auto; }
       html, body { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
