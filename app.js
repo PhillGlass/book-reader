@@ -82,7 +82,7 @@ const FONTS = {
   readable: { label: 'Leggibile', css: 'Verdana,"Trebuchet MS",Tahoma,sans-serif' },
 };
 const MARGINS = { s: 12, m: 22, l: 38 };
-const DEFAULT_PREFS = { theme: 'light', fontSize: 105, lineHeight: 1.55, font: 'publisher', margin: 'm', flow: 'paginated', highlightTerms: true, justify: true, ttsRate: 1, audioRate: 1, updatedAt: '1970-01-01T00:00:00Z' };
+const DEFAULT_PREFS = { theme: 'light', fontSize: 105, lineHeight: 1.55, font: 'publisher', margin: 'm', flow: 'paginated', highlightTerms: true, justify: true, ttsRate: 1, audioRate: 1, pageAnim: true, updatedAt: '1970-01-01T00:00:00Z' };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('br_prefs') || '{}') };
 
 /** Tema effettivo: "auto" segue l'impostazione chiaro/scuro del sistema. */
@@ -684,6 +684,76 @@ async function thumbnail(url) {
   return c.toDataURL('image/jpeg', 0.72);
 }
 
+/* ============================================================ GESTI */
+/* Tocco breve = tap; trascinamento orizzontale = la pagina segue il dito e, al rilascio,
+   scivola via mentre entra la successiva. Funziona allo stesso modo nel testo e nei margini. */
+const Gesture = {
+  s: null, lastTouch: 0, anim: false,
+  recentTouch() { return Date.now() - this.lastTouch < 800; },
+  viewer() { return $('#viewer'); },
+  attach(el, { toScreenX, onTap, selection, skip }) {
+    el.addEventListener('touchstart', e => {
+      this.lastTouch = Date.now();
+      if (e.touches.length > 1 || (skip && skip(e.target))) { this.s = null; return; }
+      const t = e.changedTouches[0];
+      this.s = { x: t.clientX, y: t.clientY, t: Date.now(), mode: null, dx: 0, target: e.target, toScreenX, onTap, selection };
+    }, { passive: true });
+    el.addEventListener('touchmove', e => this.move(e), { passive: false });
+    el.addEventListener('touchend', e => this.end(e), { passive: false });
+    el.addEventListener('touchcancel', () => this.cancel(), { passive: true });
+  },
+  move(e) {
+    const s = this.s; if (!s) return;
+    const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (!s.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      const sel = s.selection && s.selection();
+      s.mode = (prefs.flow === 'paginated' && !this.anim && Math.abs(dx) > Math.abs(dy) * 1.2 && (!sel || sel.isCollapsed) && Date.now() - s.t < 700) ? 'swipe' : 'other';
+    }
+    if (s.mode === 'swipe') {
+      e.preventDefault(); // niente scorrimento nativo: la pagina segue il dito
+      s.dx = dx;
+      if (prefs.pageAnim !== false) { const v = this.viewer(); v.style.transition = 'none'; v.style.transform = `translateX(${dx}px)`; }
+    }
+  },
+  end(e) {
+    const s = this.s; this.s = null; if (!s) return;
+    this.lastTouch = Date.now();
+    if (s.mode === 'swipe') {
+      e.preventDefault();
+      const speed = Math.abs(s.dx) / Math.max(1, Date.now() - s.t);
+      if (Math.abs(s.dx) > window.innerWidth * 0.15 || (speed > 0.4 && Math.abs(s.dx) > 30)) { Player.userNav(); this.turn(s.dx < 0 ? 1 : -1); }
+      else this.snapBack();
+      return;
+    }
+    if (!s.mode && Date.now() - s.t < 450) {
+      const t = e.changedTouches[0];
+      if (s.onTap(t.clientX, t.clientY, s.target)) e.preventDefault(); // evita il clic "fantasma" successivo
+    }
+  },
+  cancel() { if (this.s && this.s.mode === 'swipe') this.snapBack(); this.s = null; },
+  snapBack() { const v = this.viewer(); v.style.transition = 'transform .18s ease-out'; v.style.transform = 'translateX(0)'; },
+  async turn(dir) {
+    const r = Reader.rendition; if (!r) return;
+    const loc = Reader.loc;
+    if (loc && ((dir > 0 && loc.atEnd) || (dir < 0 && loc.atStart))) { this.snapBack(); return; }
+    if (this.anim) return;
+    if (prefs.flow !== 'paginated' || prefs.pageAnim === false) { this.viewer().style.transform = ''; return dir > 0 ? r.next() : r.prev(); }
+    this.anim = true;
+    const v = this.viewer(), W = window.innerWidth;
+    try {
+      v.style.transition = 'transform .15s ease-in'; v.style.transform = `translateX(${-dir * W}px)`;
+      await sleep(155);
+      v.style.transition = 'none';
+      await (dir > 0 ? r.next() : r.prev());
+      v.style.transform = `translateX(${dir * W * 0.5}px)`; void v.offsetWidth;
+      v.style.transition = 'transform .2s ease-out'; v.style.transform = 'translateX(0)';
+      await sleep(205);
+    } catch (e) { console.warn(e); }
+    v.style.transition = ''; v.style.transform = ''; this.anim = false;
+  },
+};
+
 /* ============================================================ READER */
 const Reader = {
   meta: null, book: null, rendition: null, comp: null, chapters: [], loc: null,
@@ -789,25 +859,20 @@ const Reader = {
     this.styleContent(contents);
     this.applyTerms(contents);
 
-    let t0 = null, swiped = false;
-    doc.addEventListener('touchstart', e => { const t = e.changedTouches[0]; t0 = { x: t.screenX, y: t.screenY }; swiped = false; }, { passive: true });
-    doc.addEventListener('touchend', e => {
-      if (!t0) return; const t = e.changedTouches[0];
-      const dx = t.screenX - t0.x, dy = t.screenY - t0.y; t0 = null;
-      const sel = doc.getSelection();
-      if (prefs.flow === 'paginated' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4 && (!sel || sel.isCollapsed)) {
-        swiped = true; dx < 0 ? this.next() : this.prev();
-      }
-    }, { passive: true });
-    doc.addEventListener('click', e => {
-      if (swiped) { swiped = false; return; }
-      const sel = doc.getSelection(); if (sel && !sel.isCollapsed) return;
-      if (e.target.closest && e.target.closest('a[href]')) return;
-      if (!$('#selBar').hidden) { this.hideSelBar(); return; }
-      const id = this.termAt(contents, e.clientX, e.clientY);
-      if (id) { Panels.card(id); return; }
-      const fr = contents.window.frameElement.getBoundingClientRect();
-      this.tapAt(fr.left + e.clientX);
+    // Su iPhone il "clic" sul testo spesso non arriva: i tocchi si gestiscono direttamente.
+    const frameX = x => contents.window.frameElement.getBoundingClientRect().left + x;
+    const onTap = (x, y, target) => {
+      if (target && target.closest && target.closest('a[href]')) return false; // i link del libro funzionano come sempre
+      const sel = doc.getSelection(); if (sel && !sel.isCollapsed) return true;
+      if (!$('#selBar').hidden) { this.hideSelBar(); return true; }
+      const id = this.termAt(contents, x, y);
+      if (id) { Panels.card(id); return true; }
+      this.tapAt(frameX(x)); return true;
+    };
+    Gesture.attach(doc, { toScreenX: frameX, onTap, selection: () => doc.getSelection() });
+    doc.addEventListener('click', e => { // mouse (computer)
+      if (Gesture.recentTouch()) return;
+      onTap(e.clientX, e.clientY, e.target);
     });
   },
   /** Tocco: zona sinistra = indietro, destra = avanti, centro = mostra/nasconde i comandi. */
@@ -904,8 +969,8 @@ const Reader = {
   },
 
   /* ----- navigazione ----- */
-  next() { Player.userNav(); this.rendition && this.rendition.next(); },
-  prev() { Player.userNav(); this.rendition && this.rendition.prev(); },
+  next() { Player.userNav(); return Gesture.turn(1); },
+  prev() { Player.userNav(); return Gesture.turn(-1); },
   onKey(e) {
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') this.next();
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') this.prev();
@@ -1432,12 +1497,11 @@ const Panels = {
         h('div', { class: 'set-row' }, h('label', null, 'Carattere'), seg('font', Object.entries(FONTS).map(([k, f]) => [k, f.label]))),
         h('div', { class: 'set-row' }, h('label', null, 'Margini'), seg('margin', [['s', 'Stretti'], ['m', 'Medi'], ['l', 'Ampi']])),
         h('div', { class: 'set-row' }, h('label', null, 'Lettura'), seg('flow', [['paginated', 'Pagine'], ['scrolled', 'Scorrimento']])),
-        h('div', { class: 'set-row' }, h('label', null, 'Testo giustificato'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.justify; s.onchange = () => set('justify', s.checked, false); return s; })()),
+        h('div', { class: 'set-row' }, h('label', null, 'Animazione di pagina'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.pageAnim !== false; s.onchange = () => set('pageAnim', s.checked, false); return s; })()),
+        h('div', { class: 'set-row' }, h('label', null, 'Testo giustificato'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.justify; s.onchange = () => set('justify', s.checked, true); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Evidenzia i termini con scheda'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.highlightTerms; s.onchange = () => set('highlightTerms', s.checked, false); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Velocità voce'), seg('ttsRate', [[0.8, 'Lenta'], [1, 'Normale'], [1.2, 'Veloce']], false)),
       );
-      // giustificato: serve rifare l'impaginazione
-      body.querySelectorAll('.switch')[0].addEventListener('change', () => Reader.rendition && Reader.reRender());
     });
   },
 
@@ -1687,14 +1751,9 @@ function bind() {
   // tocchi e swipe sui margini (fuori dall'area del testo)
   const rd = $('#reader');
   rd.addEventListener('scroll', () => { if (rd.scrollTop || rd.scrollLeft) { rd.scrollTop = 0; rd.scrollLeft = 0; } }); // la pagina di lettura non deve mai scorrere
-  let m0 = null, mSwiped = false;
   const outside = t => t.closest('.bar, #chapterEnd, #selBar, #player, #plFab, #bmRibbon');
-  rd.addEventListener('touchstart', e => { if (outside(e.target)) return; const t = e.changedTouches[0]; m0 = { x: t.clientX, y: t.clientY }; mSwiped = false; }, { passive: true });
-  rd.addEventListener('touchend', e => {
-    if (!m0) return; const t = e.changedTouches[0]; const dx = t.clientX - m0.x, dy = t.clientY - m0.y; m0 = null;
-    if (prefs.flow === 'paginated' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) { mSwiped = true; dx < 0 ? Reader.next() : Reader.prev(); }
-  }, { passive: true });
-  rd.addEventListener('click', e => { if (outside(e.target)) return; if (mSwiped) { mSwiped = false; return; } Reader.tapAt(e.clientX); });
+  Gesture.attach(rd, { toScreenX: x => x, onTap: (x, y, target) => { if (outside(target)) return false; Reader.tapAt(x); return true; }, skip: target => !!outside(target) });
+  rd.addEventListener('click', e => { if (outside(e.target) || Gesture.recentTouch()) return; Reader.tapAt(e.clientX); });
   $('#selBar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) Reader.selAction(b.dataset.act); });
   const slider = $('#progressSlider');
   slider.addEventListener('change', () => {
