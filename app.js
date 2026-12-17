@@ -106,6 +106,9 @@ function applyChromeTheme() {
   document.body.className = document.body.className.replace(/\btheme-\w+/g, '').replace(/\bflow-\w+/g, '').trim();
   const auto = prefs.theme === 'auto';
   document.body.classList.add('theme-' + (auto ? 'auto' : themeKey()), 'flow-' + prefs.flow);
+  // anche sulla radice della pagina: su iPhone è lo sfondo che si vede ai bordi (rimbalzo, zona della barra Home)
+  document.documentElement.className = document.documentElement.className.replace(/\btheme-\w+/g, '').trim();
+  document.documentElement.classList.add('theme-' + (auto ? 'auto' : themeKey()));
   document.documentElement.style.setProperty('--margin', MARGINS[prefs.margin] + 'px');
   // barra di stato: con "Sistema" decide il telefono (due colori, uno per modalità)
   const light = $('#tcLight'), dark = $('#tcDark');
@@ -1094,6 +1097,8 @@ const Reader = {
     const auto = prefs.theme === 'auto';
     const th = auto ? THEMES.light : THEMES[themeKey()], dk = THEMES.dark, font = FONTS[prefs.font].css;
     st.textContent = `
+      /* stesso color-scheme della pagina dell'app: se diverso, con il sistema in modalità scura il browser dipinge la pagina del libro di bianco */
+      :root { color-scheme: light dark !important; }
       html, body { background: transparent !important; color: ${th.fg} !important; }
       body { font-size: ${prefs.fontSize}% !important; -webkit-text-size-adjust: 100%; }
       body *:not(a) { color: inherit !important; background-color: transparent !important; }

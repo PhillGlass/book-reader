@@ -8,13 +8,13 @@
   --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
-body.theme-sepia { --bg: #f4ecd8; --fg: #3b2f22; --muted: #85735c; --line: #e2d5b8; --card: #faf4e4; --bar: rgba(244,236,216,.96); }
-body.theme-dark  { --bg: #1c1c1e; --fg: #dcd7cf; --muted: #8e8a84; --line: #333236; --card: #262628; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(28,28,30,.96); --shadow: 0 10px 40px rgba(0,0,0,.6); }
+.theme-sepia { --bg: #f4ecd8; --fg: #3b2f22; --muted: #85735c; --line: #e2d5b8; --card: #faf4e4; --bar: rgba(244,236,216,.96); }
+.theme-dark  { --bg: #1c1c1e; --fg: #dcd7cf; --muted: #8e8a84; --line: #333236; --card: #262628; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(28,28,30,.96); --shadow: 0 10px 40px rgba(0,0,0,.6); }
 /* tema "Sistema": chiaro di base, scuro quando il telefono è in modalità scura (deciso dallo stile, non dal codice) */
 @media (prefers-color-scheme: dark) {
-  body.theme-auto { --bg: #1c1c1e; --fg: #dcd7cf; --muted: #8e8a84; --line: #333236; --card: #262628; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(28,28,30,.96); --shadow: 0 10px 40px rgba(0,0,0,.6); }
+  .theme-auto { --bg: #1c1c1e; --fg: #dcd7cf; --muted: #8e8a84; --line: #333236; --card: #262628; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(28,28,30,.96); --shadow: 0 10px 40px rgba(0,0,0,.6); }
 }
-body.theme-black { --bg: #000; --fg: #c4c0b9; --muted: #7d7a75; --line: #262626; --card: #111; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(0,0,0,.96); --shadow: 0 10px 40px rgba(0,0,0,.8); }
+.theme-black { --bg: #000; --fg: #c4c0b9; --muted: #7d7a75; --line: #262626; --card: #111; --accent: #e08a5f; --accent-soft: rgba(224,138,95,.16); --bar: rgba(0,0,0,.96); --shadow: 0 10px 40px rgba(0,0,0,.8); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--ui); }
