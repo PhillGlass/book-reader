@@ -446,7 +446,7 @@ const Player = {
     $('#plRate').onclick = () => { const i = RATES.indexOf(prefs.audioRate || 1); prefs.audioRate = RATES[(i + 1) % RATES.length]; el.playbackRate = prefs.audioRate; savePrefs(); this.ui(); };
     $('#plHere').onclick = () => this.fromPage(true);
     $('#plFollow').onclick = () => this.setFollow(!this.follow);
-    $('#plAlign').onclick = () => Dialog.open({ title: 'Allineare audio e testo', body: 'La posizione dell\'audio è stimata in base alla lunghezza del testo, quindi può essere un po\' avanti o indietro. Se succede: mentre ascolti, tieni premuta la parola che senti in quel momento e scegli «🎧 L\'audio è qui». L\'app userà quel punto per correggere la stima in tutto il capitolo. Puoi farlo più volte: ogni punto viene salvato e sincronizzato.', buttons: [{ label: 'Ho capito', value: true, cls: 'primary' }] });
+    $('#plAlign').onclick = () => this.alignInfo();
     $('#plClose').onclick = () => this.stop();
     $('#plFab').onclick = e => { e.stopPropagation(); this.fabTap(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.ui(); if (!this.el.paused && this.follow) { this.lockScreen(true); this.tick(); } } else this.savePos(); });
@@ -585,6 +585,23 @@ const Player = {
     Reader.meta.updatedAt = nowISO(); DB.put('meta', Reader.meta); Reader.saveCloud();
     this.page = null; if (Reader.loc) this.onRelocated(Reader.loc);
     toast(`Audio allineato (${e.anchors.length} punt${e.anchors.length === 1 ? 'o' : 'i'} in questo capitolo)`);
+  },
+
+  /** Finestra «Allineare audio e testo»: spiegazione, punti inseriti in questo capitolo, azzeramento. */
+  async alignInfo() {
+    const e = this.entry(), n = (e && e.anchors || []).length;
+    const body = h('div', null,
+      h('p', null, 'La posizione dell\'audio è stimata in base alla lunghezza del testo, quindi può essere un po\' avanti o indietro.'),
+      h('p', null, 'Se succede: mentre ascolti, tieni premuta la parola che senti in quel momento e scegli ', h('b', null, icon('headphones'), ' L\'audio è qui'), '. L\'app userà quel punto per correggere la stima in tutto il capitolo. Puoi farlo più volte: ogni punto viene salvato e sincronizzato.'),
+      h('p', { class: 'align-count' }, e ? (n ? `In questo capitolo hai inserito ${n} punt${n === 1 ? 'o' : 'i'} di allineamento.` : 'In questo capitolo non hai ancora inserito punti di allineamento.') : ''));
+    const buttons = [{ label: 'Ho capito', value: false, cls: 'primary' }];
+    if (n) buttons.unshift({ label: n === 1 ? 'Elimina il punto' : `Elimina i ${n} punti`, value: true, cls: 'danger' });
+    if (!(await Dialog.open({ title: 'Allineare audio e testo', body, buttons }))) return;
+    if (!(await Dialog.confirm('Eliminare i punti di allineamento?', `Verranno eliminati i punti inseriti a mano nel capitolo ${this.ch}. L\'audio tornerà alla posizione stimata.`, 'Elimina', 'danger'))) return;
+    e.anchors = [];
+    Reader.meta.updatedAt = nowISO(); DB.put('meta', Reader.meta); Reader.saveCloud();
+    this.page = null; if (Reader.loc) this.onRelocated(Reader.loc);
+    toast('Punti di allineamento eliminati');
   },
 
   /* ----- segui la lettura: gira le pagine seguendo l'audio ----- */

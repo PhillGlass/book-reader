@@ -256,3 +256,6 @@ body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb)
 .check { min-width: 26px; min-height: 26px; }
 .book .more .ic { width: 20px; height: 20px; vertical-align: 0; }
 .icon-btn .ic, .pl-btn .ic { vertical-align: 0; }
+.align-count { font-weight: 600; margin-top: 12px; }
+#dialogBody p + p { margin-top: 10px; }
+#dialogBody .ic { width: 18px; height: 18px; vertical-align: -3px; }
