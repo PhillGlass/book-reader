@@ -909,11 +909,12 @@ const Reader = {
   /** Tocco: zona sinistra = indietro, destra = avanti, centro = mostra/nasconde i comandi. */
   tapAt(x) {
     // zone calcolate sulla colonna dell'app (su desktop è larga al massimo 1280 px ed è centrata)
-    const r = $('#reader').getBoundingClientRect(), W = r.width; x -= r.left;
-    Debug.log(`zona: ${x < W * 0.28 ? 'sinistra' : x > W * 0.72 ? 'destra' : 'centro'} (x=${Math.round(x)} di ${Math.round(W)})`);
+    // fascia per girare pagina: 28% sul telefono, ma mai più di 120 px (sugli schermi larghi resta sul bordo)
+    const r = $('#reader').getBoundingClientRect(), W = r.width, Z = Math.min(W * 0.28, 120); x -= r.left;
+    Debug.log(`zona: ${x < Z ? 'sinistra' : x > W - Z ? 'destra' : 'centro'} (x=${Math.round(x)} di ${Math.round(W)})`);
     if (!$('#selBar').hidden) { this.hideSelBar(); return; }
     if ($('#reader').classList.contains('chrome')) { this.toggleChrome(false); return; }
-    if (prefs.flow === 'paginated') { if (x < W * 0.28) return this.prev(); if (x > W * 0.72) return this.next(); }
+    if (prefs.flow === 'paginated') { if (x < Z) return this.prev(); if (x > W - Z) return this.next(); }
     this.toggleChrome(true);
   },
   /** Allineamento: giustificato ↔ a sinistra solo per il testo normale; centrato e a destra restano dell'editore. */
