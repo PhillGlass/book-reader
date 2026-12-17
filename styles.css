@@ -19,7 +19,7 @@ body.theme-black { --bg: #000; --fg: #c4c0b9; --muted: #7d7a75; --line: #262626;
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--ui); }
 body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-appearance: none; appearance: none; margin: 0; }
 input, textarea, select { font: inherit; color: var(--fg); }
 [hidden] { display: none !important; }
 .view { position: fixed; inset: 0; max-width: 1280px; margin: 0 auto; }
@@ -248,3 +248,11 @@ body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb)
 .chg { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; vertical-align: 1px; }
 .chg.new { background: var(--accent); color: #fff; }
 .chg.upd { background: var(--accent-soft); color: var(--accent); }
+
+/* ---------- pulsanti tondi: niente padding di sistema (Safari li ovalizzava), icona al centro ---------- */
+.icon-btn, .book .more, .check, .pl-btn, .fab, .new-filter, .theme-dots button {
+  padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; aspect-ratio: 1 / 1; line-height: 1; }
+.book .more { min-width: 32px; min-height: 32px; }
+.check { min-width: 26px; min-height: 26px; }
+.book .more .ic { width: 20px; height: 20px; vertical-align: 0; }
+.icon-btn .ic, .pl-btn .ic { vertical-align: 0; }
