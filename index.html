@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#f7f3ea">
+<meta name="theme-color" content="#fbfaf7" id="tcLight">
+<meta name="theme-color" content="#1c1c1e" id="tcDark" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -31,7 +33,7 @@
     <p class="empty-title">Nessun libro ancora</p>
     <p>Carica un file EPUB senza DRM per iniziare.</p>
   </div>
-  <button id="btnAddBook" class="fab" aria-label="Aggiungi libro">＋</button>
+  <button id="btnAddBook" class="fab" aria-label="Aggiungi libro"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </section>
 
 <!-- ============ LETTORE ============ -->
@@ -44,7 +46,7 @@
   <div id="topBar" class="bar top-bar">
     <button class="icon-btn" id="btnBack" aria-label="Libreria">‹</button>
     <div class="bar-title" id="barTitle"></div>
-    <button class="icon-btn" id="btnSearch" aria-label="Cerca"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
+    <button class="icon-btn" id="btnSearch" aria-label="Cerca"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" focusable="false" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button class="icon-btn" id="btnStyle" aria-label="Aspetto">Aa</button>
   </div>
   <div id="bottomBar" class="bar bottom-bar">

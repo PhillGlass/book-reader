@@ -455,7 +455,7 @@ const Player = {
 
   /** Bottone circolare: apre il lettore oppure, con i menu nascosti, li fa ricomparire insieme al lettore. */
   async fabTap() {
-    if (this.key) { if (!$('#reader').classList.contains('chrome')) Reader.toggleChrome(true); return; }
+    if (this.key) { if (!$('#reader').classList.contains('chrome')) await this.playPause(); return; } // menu nascosti: play/pausa
     const c = Reader.curChapter;
     if (this.has(c)) await this.load(c);
   },
@@ -482,7 +482,7 @@ const Player = {
     icon.textContent = this.el.paused ? '▶' : '❚❚';
     const d = this.el.duration || 0;
     fab.style.setProperty('--p', d ? (this.el.currentTime / d * 360).toFixed(1) + 'deg' : '0deg');
-    fab.setAttribute('aria-label', this.el.paused ? 'Audio in pausa: mostra il lettore' : 'Audio in riproduzione: mostra il lettore');
+    fab.setAttribute('aria-label', this.el.paused ? 'Riprendi l\'audio' : 'Metti in pausa l\'audio');
   },
 
   async load(n, { keepPlaying = false } = {}) {

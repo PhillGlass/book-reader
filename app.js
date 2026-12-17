@@ -104,10 +104,15 @@ function savePrefs(pushCloud = true) {
 }
 function applyChromeTheme() {
   document.body.className = document.body.className.replace(/\btheme-\w+/g, '').replace(/\bflow-\w+/g, '').trim();
-  document.body.classList.add('theme-' + themeKey(), 'flow-' + prefs.flow);
+  const auto = prefs.theme === 'auto';
+  document.body.classList.add('theme-' + (auto ? 'auto' : themeKey()), 'flow-' + prefs.flow);
   document.documentElement.style.setProperty('--margin', MARGINS[prefs.margin] + 'px');
-  const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = THEMES[themeKey()].bg;
+  // barra di stato: con "Sistema" decide il telefono (due colori, uno per modalità)
+  const light = $('#tcLight'), dark = $('#tcDark');
+  if (light && dark) {
+    if (auto) { light.content = THEMES.light.bg; light.setAttribute('media', '(prefers-color-scheme: light)'); dark.content = THEMES.dark.bg; dark.setAttribute('media', '(prefers-color-scheme: dark)'); }
+    else { light.content = THEMES[themeKey()].bg; light.removeAttribute('media'); dark.content = THEMES[themeKey()].bg; dark.setAttribute('media', 'not all'); }
+  }
 }
 
 /* ============================================================ CLOUD */
@@ -929,7 +934,8 @@ const Reader = {
   },
   styleContent(contents) {
     const st = contents.document.getElementById('br-user'); if (!st) return;
-    const th = THEMES[themeKey()], font = FONTS[prefs.font].css;
+    const auto = prefs.theme === 'auto';
+    const th = auto ? THEMES.light : THEMES[themeKey()], dk = THEMES.dark, font = FONTS[prefs.font].css;
     st.textContent = `
       html, body { background: transparent !important; color: ${th.fg} !important; }
       body { font-size: ${prefs.fontSize}% !important; -webkit-text-size-adjust: 100%; }
@@ -943,6 +949,11 @@ const Reader = {
       html, body { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
       @media (hover: none) { body { cursor: pointer; } }
       ::highlight(brterm) { background-color: ${prefs.highlightTerms ? th.hl : 'transparent'}; }
+      ${auto ? `@media (prefers-color-scheme: dark) {
+        html, body { color: ${dk.fg} !important; }
+        a, a * { color: ${dk.link} !important; }
+        ::highlight(brterm) { background-color: ${prefs.highlightTerms ? dk.hl : 'transparent'}; }
+      }` : ''}
     `;
     this.scheduleAlign(contents);
   },
