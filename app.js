@@ -960,6 +960,7 @@ const Reader = {
     this.ready = true;
     this.loadLocations();
     history.pushState({ reader: id }, '');
+    try { localStorage.setItem('br_last_open', id); } catch (e) {} // alla prossima apertura si riparte da qui
   },
 
   async reloadCompanion(meta, silent) {
@@ -1255,6 +1256,7 @@ const Reader = {
     for (const u of AudioLib.urls.values()) URL.revokeObjectURL(u); AudioLib.urls.clear(); TextMap.reset();
     this.rendition = this.book = this.comp = this.meta = this.loc = null; this._terms = null;
     $('#reader').hidden = true; $('#library').hidden = false;
+    try { localStorage.removeItem('br_last_open'); } catch (e) {} // tornati in libreria: la prossima volta si apre la libreria
     Library.render();
   },
 
@@ -2108,5 +2110,10 @@ function installHint() {
   Cloud.init();
   hydrateIcons();
   await Library.render();
+  // se l'app è stata chiusa mentre si leggeva, riapre lo stesso libro all'ultima pagina vista
+  let last = null; try { last = localStorage.getItem('br_last_open'); } catch (e) {}
+  if (last && await DB.get('meta', last) && await DB.get('files', last + ':epub')) {
+    try { await Reader.open(last); } catch (e) { console.warn('riapertura', e); try { localStorage.removeItem('br_last_open'); } catch (_) {} if (!$('#reader').hidden) Reader.close(); }
+  }
   window.BR = { Reader, Library, Cloud, Companion, DB, Panels }; // utile per debug
 })();
