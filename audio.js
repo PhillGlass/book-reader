@@ -421,6 +421,17 @@ const TextMap = {
 
 /* ============================================================= PLAYER */
 const RATES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2];
+const FAB_ICONS = (() => {
+  // icone Tabler (MIT), stesso stile della barra inferiore
+  const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">' + d + '</svg>';
+  return {
+    audio: svg('<path d="M4 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2z"/><path d="M15 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2z"/><path d="M4 15v-3a8 8 0 0 1 16 0v3"/>'),
+    play: svg('<path d="M7 4v16l13 -8z"/>'),
+    pause: svg('<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/>'),
+  };
+})();
+const setFabIcon = (el, k) => { if (el.dataset.icon !== k) { el.innerHTML = FAB_ICONS[k]; el.dataset.icon = k; } };
+
 const Player = {
   el: null, key: null, ch: 0, total: 0, started: false, follow: false, busy: false, navigating: false,
   page: null, timer: null, saveTimer: null, wake: null, loading: false,
@@ -478,8 +489,8 @@ const Player = {
     const fab = $('#plFab'); if (!fab) return;
     const icon = fab.querySelector('span');
     fab.classList.toggle('active', !!this.key);
-    if (!this.key) { icon.textContent = '🎧'; fab.style.setProperty('--p', '0deg'); fab.setAttribute('aria-label', 'Apri il lettore audio'); return; }
-    icon.textContent = this.el.paused ? '▶' : '❚❚';
+    if (!this.key) { setFabIcon(icon, 'audio'); fab.style.setProperty('--p', '0deg'); fab.setAttribute('aria-label', 'Apri il lettore audio'); return; }
+    setFabIcon(icon, this.el.paused ? 'play' : 'pause');
     const d = this.el.duration || 0;
     fab.style.setProperty('--p', d ? (this.el.currentTime / d * 360).toFixed(1) + 'deg' : '0deg');
     fab.setAttribute('aria-label', this.el.paused ? 'Riprendi l\'audio' : 'Metti in pausa l\'audio');
