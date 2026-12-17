@@ -230,3 +230,7 @@ body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb)
 .reader-menu button:active { background: var(--accent-soft); }
 .reader-menu button > svg { width: 22px; height: 22px; color: var(--muted); stroke: currentColor; vertical-align: 0; }
 #reader:not(.chrome) .reader-menu { display: none; }
+
+/* ---------- tooltip delle barre ---------- */
+.range-tip { position: fixed; z-index: 100; left: 0; top: 0; padding: 7px 12px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; box-shadow: 0 4px 16px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
+.range-tip.on { opacity: 1; transform: none; }

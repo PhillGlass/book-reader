@@ -437,6 +437,7 @@ const Player = {
     el.addEventListener('ended', () => this.onEnded());
     el.addEventListener('ratechange', () => this.ui());
     const seek = $('#plSeek');
+    RangeTip.attach(seek, v => el.duration ? fmtTime(v / 1000 * el.duration) + ' / ' + fmtTime(el.duration) : '');
     seek.addEventListener('input', () => { if (el.duration) $('#plCur').textContent = fmtTime(seek.value / 1000 * el.duration); this.seeking = true; });
     seek.addEventListener('change', () => { if (el.duration) el.currentTime = seek.value / 1000 * el.duration; this.seeking = false; this.started = true; });
     $('#plPlay').onclick = () => this.playPause();

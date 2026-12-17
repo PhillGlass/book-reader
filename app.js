@@ -574,6 +574,48 @@ const ReaderMenu = {
   close() { const m = $('#readerMenu'); if (!m || m.hidden) return; m.hidden = true; this.closedAt = Date.now(); $('#btnReaderMenu').setAttribute('aria-expanded', 'false'); },
 };
 
+
+/* ============================================================ TOOLTIP DELLE BARRE
+   Durante il trascinamento mostra il valore che si sta per scegliere, sopra il dito. */
+const RangeTip = {
+  el: null, cur: null, hideT: 0,
+  attach(input, fmt) {
+    if (!input || input._tip) return; input._tip = fmt;
+    const show = () => { clearTimeout(this.hideT); this.cur = input; this.update(); };
+    const hide = () => { if (this.cur !== input) return; this.hideT = setTimeout(() => { if (this.el) this.el.classList.remove('on'); this.cur = null; }, 350); };
+    input.addEventListener('pointerdown', show);
+    input.addEventListener('touchstart', show, { passive: true });
+    input.addEventListener('input', () => { if (this.cur !== input) show(); else this.update(); });
+    ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'change', 'blur'].forEach(ev => input.addEventListener(ev, hide));
+  },
+  update() {
+    const input = this.cur; if (!input) return;
+    let txt = ''; try { txt = input._tip(Number(input.value), input); } catch (e) { txt = ''; }
+    if (!txt) { if (this.el) this.el.classList.remove('on'); return; }
+    if (!this.el) { this.el = h('div', { class: 'range-tip', 'aria-hidden': 'true' }); document.body.append(this.el); }
+    this.el.textContent = txt; this.el.classList.add('on');
+    const r = input.getBoundingClientRect(), min = Number(input.min || 0), max = Number(input.max || 100);
+    const f = max > min ? (Number(input.value) - min) / (max - min) : 0, thumb = 24;
+    const x = r.left + thumb / 2 + f * (r.width - thumb);
+    const w = this.el.offsetWidth, vw = document.documentElement.clientWidth;
+    this.el.style.left = Math.max(8, Math.min(vw - w - 8, x - w / 2)) + 'px';
+    this.el.style.top = Math.max(8, r.top - this.el.offsetHeight - 40) + 'px'; // 40 px sopra la barra: il dito non lo copre
+  },
+};
+/** Pagina e capitolo in un punto del libro (per la barra di avanzamento). */
+function positionLabel(pct) {
+  const R = Reader, L = R.book && R.book.locations;
+  if (!L || !L.length()) return Math.round(pct * 100) + '%';
+  const cfi = L.cfiFromPercentage(pct);
+  let ch = null; try { ch = R.chapterAt(new ePub.CFI(cfi).spinePos); } catch (e) {}
+  if (Foot.ratio == null && R.loc && R.loc.start.displayed) Foot.bookPages(R, R.loc.start.displayed);
+  let pg = Math.round(pct * 100) + '%';
+  if (Foot.ratio) {
+    const total = Math.max(1, Math.round(L.length() * Foot.ratio));
+    pg = 'pag. ' + Math.min(total, Math.max(1, Math.round(L.locationFromCfi(cfi) * Foot.ratio) + 1)) + ' di ' + total;
+  }
+  return (ch ? `Cap. ${ch} · ` : '') + pg;
+}
 /* =============================================================== TTS */
 const TTS = {
   btn: null,
@@ -1729,11 +1771,11 @@ const Panels = {
         h('p', { class: 'note', style: { margin: '-4px 0 4px', textAlign: 'right' } }, prefs.theme === 'auto' ? 'Sistema: chiaro o scuro come il telefono' : THEMES[prefs.theme] ? 'Tema: ' + THEMES[prefs.theme].label : ''),
         h('div', { class: 'set-row' }, h('label', null, 'Dimensione'), (() => {
           const r = h('input', { type: 'range', min: 70, max: 220, step: 5, value: prefs.fontSize });
-          r.onchange = () => set('fontSize', Number(r.value)); return r;
+          r.onchange = () => set('fontSize', Number(r.value)); RangeTip.attach(r, v => 'Dimensione ' + v + '%'); return r;
         })()),
         h('div', { class: 'set-row' }, h('label', null, 'Interlinea'), (() => {
           const r = h('input', { type: 'range', min: 1.1, max: 2.2, step: 0.05, value: prefs.lineHeight });
-          r.onchange = () => set('lineHeight', Number(r.value)); return r;
+          r.onchange = () => set('lineHeight', Number(r.value)); RangeTip.attach(r, v => 'Interlinea ' + v.toFixed(2).replace('.', ',')); return r;
         })()),
         h('div', { class: 'set-row' }, h('label', null, 'Carattere'), seg('font', Object.entries(FONTS).map(([k, f]) => [k, f.label]))),
         h('div', { class: 'set-row' }, h('label', null, 'Margini'), seg('margin', [['s', 'Stretti'], ['m', 'Medi'], ['l', 'Ampi']])),
@@ -2003,6 +2045,7 @@ function bind() {
   rd.addEventListener('click', e => { if (outside(e.target) || Gesture.recentTouch()) return; Reader.tapAt(e.clientX); });
   $('#selBar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) Reader.selAction(b.dataset.act); });
   const slider = $('#progressSlider');
+  RangeTip.attach(slider, v => positionLabel(v / 1000));
   slider.addEventListener('change', () => {
     const L = Reader.book && Reader.book.locations;
     if (!L || !L.length()) { toast('Calcolo delle posizioni in corso…'); return; }
