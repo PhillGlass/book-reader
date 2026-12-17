@@ -29,6 +29,8 @@ create table if not exists public.books (
 alter table public.books add column if not exists chapter_sel jsonb;
 -- aggiunta successiva: audio caricati per riassunti e schede
 alter table public.books add column if not exists audio jsonb not null default '{}'::jsonb;
+-- inizio dell'ultimo gruppo di capitoli segnati come letti (filtro «nuove» delle schede)
+alter table public.books add column if not exists prev_read_up_to integer;
 
 create index if not exists books_user_idx on public.books(user_id);
 
