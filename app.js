@@ -82,7 +82,7 @@ const FONTS = {
   readable: { label: 'Leggibile', css: 'Verdana,"Trebuchet MS",Tahoma,sans-serif' },
 };
 const MARGINS = { s: 12, m: 22, l: 38 };
-const DEFAULT_PREFS = { theme: 'light', fontSize: 105, lineHeight: 1.55, font: 'publisher', margin: 'm', flow: 'paginated', highlightTerms: true, justify: true, ttsRate: 1, audioRate: 1, pageAnim: true, updatedAt: '1970-01-01T00:00:00Z' };
+const DEFAULT_PREFS = { theme: 'light', fontSize: 105, lineHeight: 1.55, font: 'publisher', margin: 'm', flow: 'paginated', highlightTerms: true, justify: true, ttsRate: 1, audioRate: 1, pageAnim: true, spread: true, updatedAt: '1970-01-01T00:00:00Z' };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('br_prefs') || '{}') };
 
 /** Tema effettivo: "auto" segue l'impostazione chiaro/scuro del sistema. */
@@ -742,7 +742,7 @@ const Gesture = {
     if (s.mode === 'swipe') {
       e.preventDefault();
       const speed = Math.abs(s.dx) / Math.max(1, Date.now() - s.t);
-      if (Math.abs(s.dx) > window.innerWidth * 0.15 || (speed > 0.4 && Math.abs(s.dx) > 30)) { Player.userNav(); this.turn(s.dx < 0 ? 1 : -1); }
+      if (Math.abs(s.dx) > $('#reader').clientWidth * 0.15 || (speed > 0.4 && Math.abs(s.dx) > 30)) { Player.userNav(); this.turn(s.dx < 0 ? 1 : -1); }
       else this.snapBack();
       return;
     }
@@ -762,7 +762,7 @@ const Gesture = {
     if (this.anim) return;
     if (prefs.flow !== 'paginated' || prefs.pageAnim === false) { this.viewer().style.transform = ''; return dir > 0 ? r.next() : r.prev(); }
     this.anim = true;
-    const v = this.viewer(), W = window.innerWidth;
+    const v = this.viewer(), W = $('#reader').clientWidth;
     try {
       v.style.transition = 'transform .15s ease-in'; v.style.transform = `translateX(${-dir * W}px)`;
       await sleep(155);
@@ -863,7 +863,9 @@ const Reader = {
     if (this.rendition) { try { this.rendition.destroy(); } catch (e) { } }
     $('#viewer').innerHTML = '';
     const r = this.book.renderTo('viewer', {
-      width: '100%', height: '100%', spread: 'none',
+      width: '100%', height: '100%',
+      // due pagine affiancate quando c'è spazio (da 800 px: computer, tablet, telefono in orizzontale)
+      spread: prefs.spread === false ? 'none' : 'auto', minSpreadWidth: 800,
       // Safari esegue i gestori di tocco/selezione dell'app solo se il riquadro consente gli script;
       // gli script del libro vengono comunque rimossi da stripScripts.
       allowScriptedContent: true,
@@ -906,8 +908,9 @@ const Reader = {
   },
   /** Tocco: zona sinistra = indietro, destra = avanti, centro = mostra/nasconde i comandi. */
   tapAt(x) {
-    const W = window.innerWidth;
-    Debug.log(`zona: ${x < W * 0.28 ? 'sinistra' : x > W * 0.72 ? 'destra' : 'centro'} (x=${Math.round(x)} di ${W})`);
+    // zone calcolate sulla colonna dell'app (su desktop è larga al massimo 1280 px ed è centrata)
+    const r = $('#reader').getBoundingClientRect(), W = r.width; x -= r.left;
+    Debug.log(`zona: ${x < W * 0.28 ? 'sinistra' : x > W * 0.72 ? 'destra' : 'centro'} (x=${Math.round(x)} di ${Math.round(W)})`);
     if (!$('#selBar').hidden) { this.hideSelBar(); return; }
     if ($('#reader').classList.contains('chrome')) { this.toggleChrome(false); return; }
     if (prefs.flow === 'paginated') { if (x < W * 0.28) return this.prev(); if (x > W * 0.72) return this.next(); }
@@ -1634,6 +1637,7 @@ const Panels = {
         h('div', { class: 'set-row' }, h('label', null, 'Carattere'), seg('font', Object.entries(FONTS).map(([k, f]) => [k, f.label]))),
         h('div', { class: 'set-row' }, h('label', null, 'Margini'), seg('margin', [['s', 'Stretti'], ['m', 'Medi'], ['l', 'Ampi']])),
         h('div', { class: 'set-row' }, h('label', null, 'Lettura'), seg('flow', [['paginated', 'Pagine'], ['scrolled', 'Scorrimento']])),
+        h('div', { class: 'set-row' }, h('label', null, 'Due pagine sugli schermi larghi'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.spread !== false; s.onchange = () => set('spread', s.checked, true); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Animazione di pagina'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.pageAnim !== false; s.onchange = () => set('pageAnim', s.checked, false); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Testo giustificato'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.justify; s.onchange = () => set('justify', s.checked, true); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Evidenzia i termini con scheda'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.highlightTerms; s.onchange = () => set('highlightTerms', s.checked, false); return s; })()),

@@ -22,7 +22,8 @@ body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input, textarea, select { font: inherit; color: var(--fg); }
 [hidden] { display: none !important; }
-.view { position: fixed; inset: 0; }
+.view { position: fixed; inset: 0; max-width: 1280px; margin: 0 auto; }
+@media (min-width: 1296px) { .view { box-shadow: 0 0 0 1px var(--line); } }
 
 .icon-btn { width: 40px; height: 40px; border-radius: 20px; font-size: 20px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .icon-btn:active { background: var(--accent-soft); }
@@ -56,13 +57,14 @@ input, textarea, select { font: inherit; color: var(--fg); }
 .book .more { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 16px; background: rgba(0,0,0,.55); color: #fff; font-size: 18px; line-height: 1; }
 .empty { text-align: center; color: var(--muted); margin-top: 18vh; }
 .empty-title { font-family: var(--serif); font-size: 22px; color: var(--fg); }
-.fab { position: fixed; right: calc(var(--sr) + 20px); bottom: calc(var(--sb) + 22px); width: 58px; height: 58px; border-radius: 29px; background: var(--accent); color: #fff; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; padding: 0; }
+.fab { position: fixed; right: calc(max(var(--sr), (100vw - 1280px) / 2) + 20px); bottom: calc(var(--sb) + 22px); width: 58px; height: 58px; border-radius: 29px; background: var(--accent); color: #fff; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; padding: 0; }
 .fab svg { width: 26px; height: 26px; display: block; stroke: #fff; }
 
 /* ---------- Lettore ---------- */
 #reader { background: var(--bg); overflow: hidden; overflow: clip; }
 #viewer { position: absolute; top: calc(var(--st) + 58px); bottom: calc(var(--sb) + 52px); left: calc(var(--sl) + var(--margin, 22px)); right: calc(var(--sr) + var(--margin, 22px)); }
-body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb) + 42px); }
+body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb) + 42px);
+  left: max(calc(var(--sl) + var(--margin, 22px)), calc(50% - 380px)); right: max(calc(var(--sr) + var(--margin, 22px)), calc(50% - 380px)); }
 .run-head, .run-foot { position: absolute; left: calc(var(--sl) + 22px); right: calc(var(--sr) + 22px); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .run-head { top: calc(var(--st) + 20px); text-align: center; padding: 0 34px; }
 .run-foot { bottom: calc(var(--sb) + 18px); display: flex; justify-content: space-between; gap: 12px; }
