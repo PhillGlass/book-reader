@@ -234,3 +234,17 @@ body.flow-scrolled #viewer { top: calc(var(--st) + 50px); bottom: calc(var(--sb)
 /* ---------- tooltip delle barre ---------- */
 .range-tip { position: fixed; z-index: 100; left: 0; top: 0; padding: 7px 12px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; box-shadow: 0 4px 16px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
 .range-tip.on { opacity: 1; transform: none; }
+
+/* ---------- schede: filtro «nuove» ---------- */
+.search-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.search-row .search-input { flex: 1; min-width: 0; margin-bottom: 0; }
+.new-filter { position: relative; flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; color: var(--fg); background: var(--card); }
+.new-filter > svg { width: 22px; height: 22px; }
+.new-filter.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.new-filter:disabled { opacity: .35; }
+.new-filter .count { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.new-filter.on .count { background: var(--fg); color: var(--bg); }
+.new-hint { margin: 6px 2px 0; }
+.chg { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.chg.new { background: var(--accent); color: #fff; }
+.chg.upd { background: var(--accent-soft); color: var(--accent); }

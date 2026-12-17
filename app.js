@@ -160,7 +160,7 @@ const Cloud = {
     return {
       id: m.id, title: m.title, author: m.author, cover: m.cover || null,
       epub_path: m.epubPath || null, companion_path: m.companionPath || null, companion_name: m.companionName || null,
-      cfi: m.cfi || null, percent: m.percent || 0, read_up_to: m.readUpTo || 0,
+      cfi: m.cfi || null, percent: m.percent || 0, read_up_to: m.readUpTo || 0, prev_read_up_to: m.prevReadUpTo ?? null,
       bookmarks: m.bookmarks || [], highlights: m.highlights || [],
       added_at: m.addedAt, last_opened_at: m.lastOpenedAt || null, updated_at: m.updatedAt,
       chapter_sel: m.chapterSel || null, audio: m.audio || {},
@@ -171,7 +171,7 @@ const Cloud = {
       ...base, id: r.id, title: r.title, author: r.author, cover: r.cover,
       epubPath: r.epub_path, companionPath: r.companion_path, companionName: r.companion_name,
       hasCompanion: !!r.companion_path || !!base.hasCompanion,
-      cfi: r.cfi, percent: r.percent || 0, readUpTo: r.read_up_to || 0,
+      cfi: r.cfi, percent: r.percent || 0, readUpTo: r.read_up_to || 0, prevReadUpTo: r.prev_read_up_to !== undefined ? r.prev_read_up_to : base.prevReadUpTo,
       bookmarks: r.bookmarks || [], highlights: r.highlights || [],
       addedAt: r.added_at, lastOpenedAt: r.last_opened_at, updatedAt: r.updated_at, dirty: false,
       chapterSel: r.chapter_sel !== undefined ? r.chapter_sel : base.chapterSel,
@@ -185,9 +185,9 @@ const Cloud = {
     try {
       await this.ensureFiles(m);
       let { error } = await this.sb.from('books').upsert(this.toRow(m));
-      if (error && /chapter_sel|audio/.test(error.message || '')) { // schema vecchio: riprova senza le colonne nuove
+      if (error && /chapter_sel|audio|prev_read_up_to/.test(error.message || '')) { // schema vecchio: riprova senza le colonne nuove
         console.warn('Esegui di nuovo supabase/schema.sql per abilitare tutte le funzioni di sincronizzazione');
-        const row = this.toRow(m); delete row.chapter_sel; delete row.audio; ({ error } = await this.sb.from('books').upsert(row));
+        const row = this.toRow(m); delete row.chapter_sel; delete row.audio; delete row.prev_read_up_to; ({ error } = await this.sb.from('books').upsert(row));
       }
       if (error) throw error;
       m.dirty = false; await DB.put('meta', m); this.badge(); return true;
@@ -412,6 +412,14 @@ const Companion = {
 
   /* ---- regole anti-spoiler: tutto dipende da readUpTo ---- */
   visible(e, R) { return e.first <= R && e.versions.some(v => v.from <= R); },
+  /** capitolo letto prima dell'ultimo gruppo segnato: «nuovo» = emerso dopo questo e fino a readUpTo */
+  since(m) { const R = m.readUpTo || 0, P = m.prevReadUpTo; return P == null || P > R ? Math.max(0, R - 1) : P; },
+  /** 'new' se la scheda è comparsa nell'ultimo gruppo di capitoli letti, 'upd' se è stata aggiornata, altrimenti null */
+  change(e, R, P) {
+    if (R <= P) return null;
+    if (e.first > P && e.first <= R) return 'new';
+    return e.versions.some(v => v.from > P && v.from <= R) || e.names.some(n => n.from > P && n.from <= R) ? 'upd' : null;
+  },
   version(e, R) { let cur = null; for (const v of e.versions) if (v.from <= R) cur = v; return cur; },
   names(e, R) { return e.names.filter(n => n.from <= R); },
   displayName(e, R) {
@@ -508,7 +516,8 @@ const ICONS = {
 "notes": "<path d=\"M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14\"/><path d=\"M9 7l6 0\"/><path d=\"M9 11l6 0\"/><path d=\"M9 15l4 0\"/>",
 "bookmarks": "<path d=\"M15 10v11l-5 -3l-5 3v-11a3 3 0 0 1 3 -3h4a3 3 0 0 1 3 3\"/><path d=\"M11 3h5a3 3 0 0 1 3 3v11\"/>",
 "search": "<path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\"/><path d=\"M21 21l-6 -6\"/>",
-"letter-case": "<path d=\"M14 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0\"/><path d=\"M3 19v-10.5a3.5 3.5 0 0 1 7 0v10.5\"/><path d=\"M3 13h7\"/><path d=\"M21 12v7\"/>"
+"letter-case": "<path d=\"M14 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0\"/><path d=\"M3 19v-10.5a3.5 3.5 0 0 1 7 0v10.5\"/><path d=\"M3 13h7\"/><path d=\"M21 12v7\"/>",
+"filter-spark": "<path d=\"M15 12.5v-.5l4.414 -4.414a2 2 0 0 0 .586 -1.414v-2.172h-16v2.227c0 .497 .185 .977 .52 1.345l4.48 4.928v8.5l2 -.667\"/><path d=\"M18.5 22a4.75 4.75 0 0 1 3.5 -3.5a4.75 4.75 0 0 1 -3.5 -3.5a4.75 4.75 0 0 1 -3.5 3.5a4.75 4.75 0 0 1 3.5 3.5\"/>"
 };
 const iconSvg = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
 /** Icona come elemento (si usa dentro h(...)). */
@@ -1284,6 +1293,8 @@ const Reader = {
     const old = this.meta.readUpTo;
     n = Math.max(0, Math.min(n, this.maxChapter || n));
     if (n === old) return;
+    // inizio dell'ultimo gruppo di capitoli segnati come letti (serve al filtro «nuove» delle schede)
+    this.meta.prevReadUpTo = n > old ? old : Math.min(Companion.since(this.meta), n);
     this.meta.readUpTo = n; this.meta.gateDismissed = null; this.meta.updatedAt = nowISO();
     await DB.put('meta', this.meta); Cloud.pushMeta(this.meta);
     this.refreshTerms();
@@ -1620,35 +1631,47 @@ const Panels = {
   cards() {
     Sheet.open('Schede', body => {
       const comp = Reader.comp; if (!comp) return this.noCompanion(body);
-      const R = Reader.meta.readUpTo;
+      const R = Reader.meta.readUpTo, P = Companion.since(Reader.meta);
       const vis = comp.data.entities.filter(e => Companion.visible(e, R));
       if (!vis.length) { body.append(h('p', { class: 'note' }, R ? 'Nessuna scheda disponibile per ora.' : 'Le schede si sbloccano quando segni un capitolo come letto.')); return; }
       const types = [...new Set(vis.map(e => e.type))];
       if (!this.cardsTab || (this.cardsTab !== '*' && !types.includes(this.cardsTab))) this.cardsTab = '*';
+      const chg = new Map(vis.map(e => [e.id, Companion.change(e, R, P)]));
+      const nNew = [...chg.values()].filter(Boolean).length;
+      if (!nNew) this.cardsNew = false;
       const tabs = h('div', { class: 'tabs' });
       const search = h('input', { class: 'search-input', type: 'search', placeholder: 'Cerca tra le schede…' });
+      const range = P + 1 === R ? `nel capitolo ${R}` : `nei capitoli ${P + 1}–${R}`;
+      const newBtn = h('button', { class: 'new-filter', 'aria-pressed': 'false', 'aria-label': `Solo schede nuove o aggiornate ${range}`, title: `Solo nuove o aggiornate ${range}` }, icon('filter-spark'), nNew ? h('span', { class: 'count' }, String(nNew)) : null);
+      newBtn.disabled = !nNew;
+      newBtn.onclick = () => { this.cardsNew = !this.cardsNew; draw(); };
+      const hint = h('p', { class: 'note new-hint' });
       const ul = h('ul', { class: 'list' });
       const draw = () => {
+        newBtn.classList.toggle('on', !!this.cardsNew); newBtn.setAttribute('aria-pressed', this.cardsNew ? 'true' : 'false');
+        hint.textContent = this.cardsNew ? `Solo le schede nuove o aggiornate ${range}.` : ''; hint.hidden = !this.cardsNew;
+        const pool = this.cardsNew ? vis.filter(e => chg.get(e.id)) : vis;
         tabs.innerHTML = '';
-        [['*', 'Tutte'], ...types.map(t => [t, Companion.typeLabel(comp, t)])].forEach(([t, l]) =>
+        const tTypes = types.filter(t => !this.cardsNew || pool.some(e => e.type === t));
+        if (this.cardsTab !== '*' && !tTypes.includes(this.cardsTab)) this.cardsTab = '*';
+        [['*', 'Tutte'], ...tTypes.map(t => [t, Companion.typeLabel(comp, t)])].forEach(([t, l]) =>
           tabs.append(h('button', { class: this.cardsTab === t ? 'on' : '', onclick: () => { this.cardsTab = t; draw(); } }, l)));
         const q = search.value.trim().toLowerCase();
         ul.innerHTML = '';
-        vis.filter(e => (this.cardsTab === '*' || e.type === this.cardsTab) && (!q || Companion.names(e, R).some(n => n.text.toLowerCase().includes(q))))
-          .map(e => ({ e, name: Companion.displayName(e, R), v: Companion.version(e, R) }))
+        pool.filter(e => (this.cardsTab === '*' || e.type === this.cardsTab) && (!q || Companion.names(e, R).some(n => n.text.toLowerCase().includes(q))))
+          .map(e => ({ e, name: Companion.displayName(e, R), v: Companion.version(e, R), c: chg.get(e.id) }))
           .sort((a, b) => a.name.localeCompare(b.name, 'it'))
-          .forEach(({ e, name, v }) => {
+          .forEach(({ e, name, v, c }) => {
             const av = h('span', { class: 'avatar' }, name.charAt(0).toUpperCase());
             if (v.image) Companion.url(comp, v.image).then(u => { if (u) { av.innerHTML = ''; av.append(h('img', { src: u, alt: '' })); } });
-            const isNew = v.from === R && R > 0;
             ul.append(h('li', null, h('button', { onclick: () => this.card(e.id, true) }, av,
               h('span', { class: 'grow' }, h('div', { class: 'ttl' }, name),
-                h('div', { class: 'sub' }, Companion.typeSingular(e.type) + (isNew ? ' · aggiornata nell\'ultimo capitolo letto' : ''))))));
+                h('div', { class: 'sub' }, Companion.typeSingular(e.type), c ? h('span', { class: 'chg ' + c }, c === 'new' ? 'nuova' : 'aggiornata') : null)))));
           });
         if (!ul.childNodes.length) ul.append(h('li', null, h('div', { class: 'li muted' }, 'Nessun risultato')));
       };
       search.oninput = draw;
-      body.append(tabs, search, ul); draw();
+      body.append(tabs, h('div', { class: 'search-row' }, search, newBtn), hint, ul); draw();
     });
   },
 
