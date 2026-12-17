@@ -24,7 +24,7 @@
     <h1>Libreria</h1>
     <div class="lib-actions">
       <span id="syncBadge" class="sync-badge" title="Sincronizzazione"></span>
-      <button class="icon-btn" id="btnAccount" aria-label="Account e impostazioni">⚙︎</button>
+      <button class="icon-btn" id="btnAccount" aria-label="Account e impostazioni" data-ic="settings"></button>
     </div>
   </header>
   <div id="installHint" class="install-hint" hidden></div>
@@ -33,7 +33,7 @@
     <p class="empty-title">Nessun libro ancora</p>
     <p>Carica un file EPUB senza DRM per iniziare.</p>
   </div>
-  <button id="btnAddBook" class="fab" aria-label="Aggiungi libro"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="btnAddBook" class="fab" aria-label="Aggiungi libro"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </section>
 
 <!-- ============ LETTORE ============ -->
@@ -41,13 +41,16 @@
   <div id="runHead" class="run-head"></div>
   <button id="bmRibbon" class="bm-ribbon" aria-label="Aggiungi segnalibro"><span></span></button>
   <div id="viewer"></div>
-  <div id="runFoot" class="run-foot"><span id="footLeft"></span><span id="footRight"></span></div>
+  <div id="runFoot" class="run-foot"><span id="footLeft" role="button" aria-label="Cambia formato del capitolo"></span><span id="footMid" role="button" aria-label="Cambia formato delle pagine"></span><span id="footRight" role="button"></span></div>
 
   <div id="topBar" class="bar top-bar">
-    <button class="icon-btn" id="btnBack" aria-label="Libreria">‹</button>
+    <button class="icon-btn" id="btnBack" aria-label="Libreria" data-ic="chevron-left"></button>
     <div class="bar-title" id="barTitle"></div>
-    <button class="icon-btn" id="btnSearch" aria-label="Cerca"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" focusable="false" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
-    <button class="icon-btn" id="btnStyle" aria-label="Aspetto">Aa</button>
+    <button class="icon-btn" id="btnReaderMenu" aria-label="Impostazioni di lettura" aria-haspopup="menu" aria-expanded="false" data-ic="settings"></button>
+  </div>
+  <div id="readerMenu" class="reader-menu" role="menu" hidden>
+    <button id="btnSearch" role="menuitem" data-ic="search"> Cerca</button>
+    <button id="btnStyle" role="menuitem" data-ic="letter-case"> Aspetto</button>
   </div>
   <div id="bottomBar" class="bar bottom-bar">
     <input type="range" id="progressSlider" min="0" max="1000" value="0" aria-label="Posizione nel libro">
@@ -71,9 +74,9 @@
 
   <div id="player" class="player" hidden>
     <div class="pl-top">
-      <button class="pl-btn" id="plBack" aria-label="Indietro 15 secondi">↺<small>15</small></button>
-      <button class="pl-btn pl-play" id="plPlay" aria-label="Riproduci">▶</button>
-      <button class="pl-btn" id="plFwd" aria-label="Avanti 15 secondi">↻<small>15</small></button>
+      <button class="pl-btn" id="plBack" aria-label="Indietro 15 secondi" data-ic="rewind-backward-15"></button>
+      <button class="pl-btn pl-play" id="plPlay" aria-label="Riproduci" data-ic="player-play"></button>
+      <button class="pl-btn" id="plFwd" aria-label="Avanti 15 secondi" data-ic="rewind-forward-15"></button>
       <div class="pl-info">
         <div class="pl-title" id="plTitle"></div>
         <input type="range" id="plSeek" min="0" max="1000" value="0" aria-label="Posizione audio">
@@ -82,10 +85,10 @@
     </div>
     <div class="pl-bottom">
       <button id="plRate">1×</button>
-      <button id="plHere">⇢ Da qui</button>
+      <button id="plHere" data-ic="current-location"> Da qui</button>
       <button id="plFollow">Segui</button>
       <button id="plAlign">Allinea</button>
-      <button id="plClose" aria-label="Chiudi lettore">✕</button>
+      <button id="plClose" aria-label="Chiudi lettore" data-ic="x"></button>
     </div>
   </div>
 
@@ -93,9 +96,9 @@
     <button data-act="hl">Evidenzia</button>
     <button data-act="note">Nota</button>
     <button data-act="card">Cerca scheda</button>
-    <button data-act="aplay" class="sel-audio" hidden>▶ Ascolta da qui</button>
-    <button data-act="aanchor" class="sel-audio" hidden>🎧 L'audio è qui</button>
-    <button data-act="close" aria-label="Chiudi">✕</button>
+    <button data-act="aplay" class="sel-audio" hidden data-ic="player-play"> Ascolta da qui</button>
+    <button data-act="aanchor" class="sel-audio" hidden data-ic="headphones"> L'audio è qui</button>
+    <button data-act="close" aria-label="Chiudi" data-ic="x"></button>
   </div>
 </section>
 
@@ -104,9 +107,9 @@
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-handle"></div>
   <header class="sheet-header">
-    <button class="icon-btn" id="sheetBack" aria-label="Indietro" hidden>‹</button>
+    <button class="icon-btn" id="sheetBack" aria-label="Indietro" hidden data-ic="chevron-left"></button>
     <h2 id="sheetTitle"></h2>
-    <button class="icon-btn" id="sheetClose" aria-label="Chiudi">✕</button>
+    <button class="icon-btn" id="sheetClose" aria-label="Chiudi" data-ic="x"></button>
   </header>
   <div id="sheetBody" class="sheet-body"></div>
 </div>

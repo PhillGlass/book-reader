@@ -338,11 +338,11 @@ const AudioLib = {
       entries.sort(([a], [b]) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1]; });
       if (!entries.length) ul.append(h('li', null, h('div', { class: 'li muted' }, 'Nessun audio caricato.')));
       for (const [key, a] of entries) {
-        const play = h('button', { class: 'icon-btn', 'aria-label': 'Ascolta' }, '▶');
-        const info = [a.name, a.parts > 1 ? `da ${a.parts} parti` : null, a.duration ? fmtTime(a.duration) : null, (a.size / 1048576).toFixed(1) + ' MB', a.localOnly ? 'solo su questo dispositivo' : (a.path ? '☁︎' : null), a.anchors && a.anchors.length ? a.anchors.length + ' allineamenti' : null].filter(Boolean).join(' · ');
+        const play = h('button', { class: 'icon-btn', 'aria-label': 'Ascolta' }, icon('player-play'));
+        const info = [a.name, a.parts > 1 ? `da ${a.parts} parti` : null, a.duration ? fmtTime(a.duration) : null, (a.size / 1048576).toFixed(1) + ' MB', a.localOnly ? 'solo su questo dispositivo' : (a.path ? 'nel cloud' : null), a.anchors && a.anchors.length ? a.anchors.length + ' allineamenti' : null].filter(Boolean).join(' · ');
         const li = h('li', null, h('div', { class: 'li' }, play,
           h('span', { class: 'grow' }, h('div', { class: 'ttl' }, key.startsWith('ch:') ? 'Capitolo ' + key.slice(3) : this.label(key)), h('div', { class: 'sub' }, info + (a.orig && a.orig !== a.name && !(a.parts > 1) ? ' · da «' + a.orig + '»' : ''))),
-          h('button', { class: 'icon-btn', 'aria-label': 'Elimina', onclick: async () => { if (await Dialog.confirm('Eliminare l\'audio?', (key.startsWith('ch:') ? 'Capitolo ' + key.slice(3) : this.label(key)) + ' — verrà eliminato da tutti i dispositivi.', 'Elimina', 'danger')) this.remove(m, [key]); } }, '✕')));
+          h('button', { class: 'icon-btn', 'aria-label': 'Elimina', onclick: async () => { if (await Dialog.confirm('Eliminare l\'audio?', (key.startsWith('ch:') ? 'Capitolo ' + key.slice(3) : this.label(key)) + ' — verrà eliminato da tutti i dispositivi.', 'Elimina', 'danger')) this.remove(m, [key]); } }, icon('trash'))));
         play.onclick = async () => {
           try { const u = await this.url(m, key); const au = h('audio', { controls: true, src: u, style: { width: '100%', marginBottom: '10px' } }); li.append(au); play.remove(); au.play().catch(() => {}); }
           catch (e) { toast(e.message, 4000); }
@@ -421,16 +421,7 @@ const TextMap = {
 
 /* ============================================================= PLAYER */
 const RATES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2];
-const FAB_ICONS = (() => {
-  // icone Tabler (MIT), stesso stile della barra inferiore
-  const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">' + d + '</svg>';
-  return {
-    audio: svg('<path d="M4 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2z"/><path d="M15 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2z"/><path d="M4 15v-3a8 8 0 0 1 16 0v3"/>'),
-    play: svg('<path d="M7 4v16l13 -8z"/>'),
-    pause: svg('<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z"/>'),
-  };
-})();
-const setFabIcon = (el, k) => { if (el.dataset.icon !== k) { el.innerHTML = FAB_ICONS[k]; el.dataset.icon = k; } };
+const setFabIcon = (el, k) => { if (el.dataset.icon !== k) { el.innerHTML = iconSvg({ audio: 'headphones', play: 'player-play', pause: 'player-pause' }[k]); el.dataset.icon = k; } };
 
 const Player = {
   el: null, key: null, ch: 0, total: 0, started: false, follow: false, busy: false, navigating: false,
@@ -632,7 +623,7 @@ const Player = {
 
   onPlayState() {
     const playing = !this.el.paused;
-    $('#plPlay').textContent = playing ? '❚❚' : '▶';
+    setFabIcon($('#plPlay'), playing ? 'pause' : 'play');
     $('#plPlay').setAttribute('aria-label', playing ? 'Pausa' : 'Riproduci');
     this.fabUi();
     clearInterval(this.timer); this.timer = null;
