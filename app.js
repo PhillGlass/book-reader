@@ -631,6 +631,30 @@ const ReaderMenu = {
 };
 
 
+/** Riga «Voce» nelle impostazioni: sceglie la voce di sintesi per i riassunti e le schede (vale solo su questo dispositivo). */
+function voiceRow() {
+  const lang = (Reader.comp && Reader.comp.data.language) || 'it-IT';
+  const sel = h('select', { class: 'voice-select', 'aria-label': 'Voce' }, h('option', { value: '' }, 'Automatica (la migliore disponibile)'));
+  const test = h('button', { class: 'btn small ghost' }, icon('volume'), ' Prova');
+  const info = h('p', { class: 'note' }, 'Le voci disponibili sono quelle installate sul dispositivo. Su iPhone le voci di Siri non sono utilizzabili dalle app web: per una voce migliore scarica una voce «Avanzata» o «Premium» in Impostazioni › Accessibilità › Contenuti letti ad alta voce › Voci › Italiano, poi riapri l\'app.');
+  TTS.voicesReady().then(all => {
+    const list = TTS.forLang(all, lang).map(v => [TTS.score(v), v]).sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name));
+    let saved = null; try { saved = localStorage.getItem('br_tts_voice'); } catch (e) { }
+    for (const [, v] of list) {
+      const q = TTS.quality(v);
+      const o = h('option', { value: v.voiceURI }, v.name + (q ? ` · ${q}` : ''));
+      if (v.voiceURI === saved) o.selected = true;
+      sel.append(o);
+    }
+    if (!list.length) sel.append(h('option', { value: '', disabled: true }, 'Nessuna voce per questa lingua'));
+    const auto = TTS.pick(all, lang);
+    sel.options[0].textContent = 'Automatica' + (auto ? ` (${auto.name})` : '');
+  });
+  sel.onchange = () => { try { sel.value ? localStorage.setItem('br_tts_voice', sel.value) : localStorage.removeItem('br_tts_voice'); } catch (e) { } TTS.stop(); };
+  test.onclick = () => TTS.speak(lang.startsWith('it') ? 'Questa è la voce che leggerà i riassunti e le schede.' : 'This is the voice that will read summaries and cards.', null, lang);
+  return h('div', null, h('div', { class: 'set-row' }, h('label', null, 'Voce'), h('div', { class: 'voice-pick' }, sel, test)), info);
+}
+
 /* ============================================================ TOOLTIP DELLE BARRE
    Durante il trascinamento mostra il valore che si sta per scegliere, sopra il dito. */
 const RangeTip = {
@@ -675,23 +699,57 @@ function positionLabel(pct) {
 /* =============================================================== TTS */
 const TTS = {
   btn: null,
+  // voci "divertenti" o di bassa qualità che iOS/macOS espongono anche per l'italiano: mai scelte in automatico
+  BAD: /eloquence|speech\.synthesis\.voice\.|\b(Eddy|Flo|Grandma|Grandpa|Nonna|Nonno|Reed|Rocko|Sandy|Shelley|Albert|Bahh|Bells|Boing|Bubbles|Cellos|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Ralph)\b/i,
+  /** punteggio di qualità di una voce (più alto = migliore) */
+  score(v) {
+    const k = (v.voiceURI || '') + ' ' + v.name;
+    if (this.BAD.test(k)) return -100;
+    let s = 0;
+    if (/premium/i.test(k)) s += 30;
+    if (/siri/i.test(k)) s += 25;
+    if (/enhanced|avanzat|natural|neural|online/i.test(k)) s += 20;
+    if (v.default) s += 3;
+    if (v.localService) s += 1;
+    return s;
+  },
+  quality(v) { const k = (v.voiceURI || '') + ' ' + v.name; return /premium/i.test(k) ? 'Premium' : /siri/i.test(k) ? 'Siri' : /enhanced|avanzat|natural|neural/i.test(k) ? 'Avanzata' : this.BAD.test(k) ? 'effetto' : ''; },
+  /** le voci si caricano in ritardo (soprattutto su iPhone): aspetta al massimo 1,5 s */
+  voicesReady() {
+    if (!('speechSynthesis' in window)) return Promise.resolve([]);
+    const v = speechSynthesis.getVoices(); if (v.length) return Promise.resolve(v);
+    return new Promise(res => {
+      const done = () => res(speechSynthesis.getVoices());
+      speechSynthesis.addEventListener('voiceschanged', done, { once: true });
+      setTimeout(done, 1500);
+    });
+  },
+  forLang(voices, lang) { const lg = (lang || 'it-IT').slice(0, 2).toLowerCase(); return voices.filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith(lg)); },
+  /** voce scelta dall'utente su questo dispositivo, altrimenti la migliore disponibile per la lingua */
+  pick(voices, lang) {
+    const list = this.forLang(voices, lang);
+    let saved = null; try { saved = localStorage.getItem('br_tts_voice'); } catch (e) { }
+    const chosen = saved && list.find(v => v.voiceURI === saved);
+    if (chosen) return chosen;
+    const best = list.map(v => [this.score(v), v]).sort((a, b) => b[0] - a[0])[0];
+    return best && best[0] > -50 ? best[1] : null; // nessuna voce decente: decide il sistema
+  },
   stop() { if ('speechSynthesis' in window) speechSynthesis.cancel(); if (this.btn) this.btn.replaceChildren(icon('volume'), ' Ascolta'); this.btn = null; },
-  speak(text, btn, lang) {
+  async speak(text, btn, lang) {
     if (!('speechSynthesis' in window)) return toast('Sintesi vocale non disponibile su questo dispositivo');
-    if (this.btn === btn) return this.stop();
+    if (btn && this.btn === btn) return this.stop();
     this.stop();
     const chunks = String(text).replace(/\s+/g, ' ').match(/[^.!?;:]+[.!?;:]*\s*/g) || [text];
     const parts = []; let cur = '';
     for (const c of chunks) { if ((cur + c).length > 220 && cur) { parts.push(cur); cur = ''; } cur += c; }
     if (cur.trim()) parts.push(cur);
-    const voices = speechSynthesis.getVoices();
-    const lg = (lang || 'it-IT').slice(0, 2);
-    const voice = voices.find(v => v.lang && v.lang.replace('_', '-').startsWith(lg) && /premium|enhanced|natural/i.test(v.name)) || voices.find(v => v.lang && v.lang.replace('_', '-').startsWith(lg));
-    this.btn = btn; btn.replaceChildren(icon('player-stop'), ' Ferma');
+    if (btn) { this.btn = btn; btn.replaceChildren(icon('player-stop'), ' Ferma'); }
+    const voice = this.pick(await this.voicesReady(), lang);
+    if (btn && this.btn !== btn) return; // fermato mentre si caricavano le voci
     parts.forEach((p, i) => {
       const u = new SpeechSynthesisUtterance(p);
-      u.lang = lang || 'it-IT'; u.rate = prefs.ttsRate || 1; if (voice) u.voice = voice;
-      if (i === parts.length - 1) u.onend = () => { if (this.btn === btn) this.stop(); };
+      u.lang = voice ? voice.lang : (lang || 'it-IT'); u.rate = prefs.ttsRate || 1; if (voice) u.voice = voice;
+      if (i === parts.length - 1) u.onend = () => { if (btn && this.btn === btn) this.stop(); };
       speechSynthesis.speak(u);
     });
   },
@@ -1902,6 +1960,7 @@ const Panels = {
         h('div', { class: 'set-row' }, h('label', null, 'Testo giustificato'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.justify; s.onchange = () => set('justify', s.checked, true); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Evidenzia i termini con scheda'), (() => { const s = h('input', { type: 'checkbox', class: 'switch' }); s.checked = prefs.highlightTerms; s.onchange = () => set('highlightTerms', s.checked, false); return s; })()),
         h('div', { class: 'set-row' }, h('label', null, 'Velocità voce'), seg('ttsRate', [[0.8, 'Lenta'], [1, 'Normale'], [1.2, 'Veloce']], false)),
+        voiceRow(),
       );
     });
   },
