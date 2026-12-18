@@ -118,24 +118,47 @@ function applyChromeTheme() {
   }
 }
 
+/* ============================================================ SEGNI (sync)
+   Segnalibri ed evidenziazioni si uniscono per id tra i dispositivi.
+   Un elemento eliminato resta come «lapide» { id, deleted: true, at } così la cancellazione arriva anche agli altri. */
+const Marks = {
+  live: list => (list || []).filter(x => x && !x.deleted),
+  stamp: x => x.at || x.createdAt || '',
+  merge(a, b) {
+    const map = new Map();
+    for (const x of [...(a || []), ...(b || [])]) {
+      if (!x || !x.id) continue;
+      const cur = map.get(x.id);
+      if (!cur || Marks.stamp(x) > Marks.stamp(cur) || (x.deleted && !cur.deleted && Marks.stamp(x) >= Marks.stamp(cur))) map.set(x.id, x);
+    }
+    const old = new Date(Date.now() - 90 * 864e5).toISOString(); // le lapidi più vecchie di 90 giorni si possono dimenticare
+    return [...map.values()].filter(x => !x.deleted || Marks.stamp(x) > old);
+  },
+  remove(list, id) { return (list || []).map(x => x.id === id ? { id, deleted: true, at: nowISO() } : x); },
+  same(a, b) { const k = l => JSON.stringify((l || []).map(x => [x.id, Marks.stamp(x), !!x.deleted]).sort()); return k(a) === k(b); },
+};
+
 /* ============================================================ CLOUD */
 const Cloud = {
   sb: null, user: null, syncing: false,
+  /** si risolve quando si sa se c'è una sessione (o dopo 3 s): serve per riaprire il libro con la posizione aggiornata */
+  ready: null, _readyResolve: null,
 
   configured() { return !!this.sb; },
   init() {
+    this.ready = new Promise(r => { this._readyResolve = r; setTimeout(r, 3000); });
     const cfg = window.BR_CONFIG || {};
     const url = localStorage.getItem('br_sb_url') || cfg.SUPABASE_URL;
     const key = localStorage.getItem('br_sb_key') || cfg.SUPABASE_ANON_KEY;
-    if (!url || !key || !window.supabase) { this.badge(); return; }
+    if (!url || !key || !window.supabase) { this.badge(); this._readyResolve(); return; }
     try {
       this.sb = window.supabase.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    } catch (e) { console.warn(e); this.badge(); return; }
+    } catch (e) { console.warn(e); this.badge(); this._readyResolve(); return; }
     this.sb.auth.onAuthStateChange((ev, session) => {
       const had = !!this.user;
       this.user = session ? session.user : null;
-      this.badge();
-      if (this.user && !had) setTimeout(() => this.syncAll(), 50);
+      this.badge(); this._readyResolve();
+      if (this.user && !had) setTimeout(() => { this.syncAll(); if (Reader.meta) Reader.syncRemote(); }, 50);
     });
   },
   badge(state) {
@@ -175,7 +198,7 @@ const Cloud = {
       epubPath: r.epub_path, companionPath: r.companion_path, companionName: r.companion_name,
       hasCompanion: !!r.companion_path || !!base.hasCompanion,
       cfi: r.cfi, percent: r.percent || 0, readUpTo: r.read_up_to || 0, prevReadUpTo: r.prev_read_up_to !== undefined ? r.prev_read_up_to : base.prevReadUpTo,
-      bookmarks: r.bookmarks || [], highlights: r.highlights || [],
+      bookmarks: Marks.merge(base.bookmarks, r.bookmarks), highlights: Marks.merge(base.highlights, r.highlights),
       addedAt: r.added_at, lastOpenedAt: r.last_opened_at, updatedAt: r.updated_at, dirty: false,
       chapterSel: r.chapter_sel !== undefined ? r.chapter_sel : base.chapterSel,
       audio: r.audio !== undefined && r.audio !== null ? r.audio : (base.audio || {}),
@@ -187,6 +210,7 @@ const Cloud = {
     if (!this.user || !navigator.onLine) { m.dirty = true; await DB.put('meta', m); return false; }
     try {
       await this.ensureFiles(m);
+      await this.mergeRemote(m);
       let { error } = await this.sb.from('books').upsert(this.toRow(m));
       if (error && /chapter_sel|audio|prev_read_up_to/.test(error.message || '')) { // schema vecchio: riprova senza le colonne nuove
         console.warn('Esegui di nuovo supabase/schema.sql per abilitare tutte le funzioni di sincronizzazione');
@@ -197,6 +221,19 @@ const Cloud = {
     } catch (e) {
       console.warn('pushMeta', e); m.dirty = true; await DB.put('meta', m); this.badge('error'); return false;
     }
+  },
+  /** Prima di scrivere: unisce segni e note di altri dispositivi e, se l'altro dispositivo ha letto più di recente, ne prende la posizione. */
+  async mergeRemote(m) {
+    const { data: r, error } = await this.sb.from('books').select('cfi, percent, bookmarks, highlights, updated_at').eq('id', m.id).maybeSingle();
+    if (error || !r) return;
+    m.bookmarks = Marks.merge(m.bookmarks, r.bookmarks); m.highlights = Marks.merge(m.highlights, r.highlights);
+    const remoteAt = r.updated_at ? new Date(r.updated_at) : null;
+    if (r.cfi && r.cfi !== m.cfi && remoteAt && remoteAt > new Date(m.posAt || 0)) {
+      m.cfi = r.cfi; m.percent = r.percent || 0; m.posAt = r.updated_at;
+      if (Reader.meta && Reader.meta.id === m.id) Reader.jumpRemote(r.cfi);
+    }
+    if (remoteAt && remoteAt > new Date(m.updatedAt)) m.updatedAt = nowISO(); // la riga unita è la più recente
+    if (Reader.meta && Reader.meta.id === m.id) Reader.refreshMarks();
   },
   /** Carica su storage i file locali non ancora caricati. */
   async ensureFiles(m) {
@@ -246,7 +283,8 @@ const Cloud = {
         const l = map.get(r.id); map.delete(r.id);
         if (!l) { await DB.put('meta', this.fromRow(r)); continue; }
         const remoteNewer = new Date(r.updated_at) > new Date(l.updatedAt);
-        if (remoteNewer && !l.dirty && r.id !== openId) await DB.put('meta', this.fromRow(r, l));
+        if (r.id === openId) continue; // il libro aperto si aggiorna con Reader.syncRemote
+        if (remoteNewer && !l.dirty) await DB.put('meta', this.fromRow(r, l));
         else if (l.dirty || new Date(l.updatedAt) > new Date(r.updated_at)) await this.pushMeta(l);
       }
       for (const l of map.values()) {
@@ -256,6 +294,7 @@ const Cloud = {
         } else await this.pushMeta(l);
       }
       await this.pullPrefs();
+      if (openId) await Reader.syncRemote();
       this.badge();
     } catch (e) { console.warn('sync', e); this.badge('error'); }
     this.syncing = false;
@@ -263,12 +302,17 @@ const Cloud = {
   },
   /** Aggiorna un singolo libro dal cloud (all'apertura). */
   async pullOne(m) {
+    if (this.ready) await this.ready;
     if (!this.user || !navigator.onLine) return m;
     try {
       const q = this.sb.from('books').select('*').eq('id', m.id).maybeSingle();
       const { data } = await Promise.race([q, sleep(3500).then(() => ({ data: null }))]);
       if (data && new Date(data.updated_at) > new Date(m.updatedAt) && !m.dirty) {
-        m = this.fromRow(data, m); await DB.put('meta', m);
+        m = this.fromRow(data, m); m.posAt = data.updated_at; await DB.put('meta', m);
+      } else if (data) { // modifiche locali non ancora inviate: si uniscono segni e note, la posizione resta la più recente
+        m.bookmarks = Marks.merge(m.bookmarks, data.bookmarks); m.highlights = Marks.merge(m.highlights, data.highlights);
+        if (data.cfi && new Date(data.updated_at) > new Date(m.posAt || 0)) { m.cfi = data.cfi; m.percent = data.percent || 0; m.posAt = data.updated_at; }
+        await DB.put('meta', m);
       }
     } catch (e) { console.warn(e); }
     return m;
@@ -950,7 +994,7 @@ const Reader = {
 
     $('#library').hidden = true; $('#reader').hidden = false; $('#reader').classList.remove('chrome');
     $('#barTitle').textContent = meta.title; $('#runHead').textContent = ''; $('#footLeft').textContent = ''; $('#footMid').textContent = ''; $('#footRight').textContent = '';
-    this.ready = false; this.curChapter = 0; this.endDismissed = null; this._terms = null;
+    this.ready = false; this.closing = false; this.curChapter = 0; this.endDismissed = null; this._terms = null;
 
     this.book = ePub(await blob.arrayBuffer());
     this.book.spine.hooks.content.register(doc => { stripScripts(doc); Hyph.apply(doc); });
@@ -959,6 +1003,7 @@ const Reader = {
     await this.reloadCompanion(meta, true);
     this.buildChapters();
     if (meta.chapterCount !== this.chapters.length) { meta.chapterCount = this.chapters.length; DB.put('meta', meta); }
+    this.holdPos = Date.now() + 3000;
     await this.render(meta.cfi);
     this.ready = true;
     this.loadLocations();
@@ -1033,7 +1078,7 @@ const Reader = {
     try { await r.display(cfi || undefined); } catch (e) { console.warn('cfi non valido', e); await r.display(); }
     this.drawHighlights();
   },
-  reRender() { if (this.rendition && this.loc) this.render(this.loc.start.cfi); },
+  reRender() { if (this.rendition && this.loc) { this.holdPos = Date.now() + 2000; this.render(this.loc.start.cfi); } },
 
   /** Ogni volta che un capitolo viene caricato nell'iframe. */
   onContent(contents) {
@@ -1245,13 +1290,55 @@ const Reader = {
   },
   saveLocal: debounce(function () {
     const R = Reader; if (!R.meta || !R.loc) return;
-    R.meta.cfi = R.loc.start.cfi; const p = R.percent(); if (p != null) R.meta.percent = p;
-    R.meta.updatedAt = nowISO(); R.meta.dirty = true; DB.put('meta', R.meta);
+    const cfi = R.loc.start.cfi, p = R.percent();
+    if (cfi === R.meta.cfi) { if (p != null && R.meta.percent !== p) { R.meta.percent = p; DB.put('meta', R.meta); } return; }
+    R.meta.cfi = cfi; if (p != null) R.meta.percent = p;
+    // gli spostamenti fatti dall'app (apertura, posizione arrivata da un altro dispositivo) non contano come lettura su questo dispositivo
+    if (Date.now() > (R.holdPos || 0)) { R.meta.posAt = nowISO(); R.meta.updatedAt = R.meta.posAt; R.meta.dirty = true; }
+    DB.put('meta', R.meta);
   }, 600),
+  holdPos: 0,
+  /** posizione più recente letta su un altro dispositivo */
+  jumpRemote(cfi) {
+    if (this.closing || !this.rendition || !cfi || (this.loc && this.loc.start.cfi === cfi)) return;
+    this.holdPos = Date.now() + 3000;
+    this.rendition.display(cfi).then(() => toast('Posizione aggiornata dall\'altro dispositivo', 2500)).catch(() => {});
+  },
+  /** ridisegna evidenziazioni e linguetta dopo un'unione con il cloud */
+  refreshMarks() {
+    if (this.closing || !this.rendition || !this.meta) return;
+    try { for (const k of Object.keys(this.rendition.annotations._annotations || {})) { const a = this.rendition.annotations._annotations[k]; if (a.type === 'highlight') this.rendition.annotations.remove(a.cfiRange, 'highlight'); } } catch (e) { }
+    this.drawHighlights(); this.updateBars();
+    if (Sheet.isOpen() && /Segnalibri|Evidenziazione/.test($('#sheetTitle') ? $('#sheetTitle').textContent : '')) Sheet.refresh();
+  },
+  /** libro aperto: riprende dal cloud posizione, segni e note più recenti */
+  async syncRemote() {
+    const m = this.meta; if (!m || !Cloud.user || !navigator.onLine) return;
+    try {
+      const { data } = await Cloud.sb.from('books').select('*').eq('id', m.id).maybeSingle();
+      if (!data || this.meta !== m) return;
+      const bm = Marks.merge(m.bookmarks, data.bookmarks), hl = Marks.merge(m.highlights, data.highlights);
+      const marksChanged = !Marks.same(bm, m.bookmarks) || !Marks.same(hl, m.highlights);
+      m.bookmarks = bm; m.highlights = hl;
+      const remoteAt = new Date(data.updated_at);
+      if (remoteAt > new Date(m.updatedAt) && !m.dirty) { // altri campi (capitoli letti, audio…) più recenti altrove
+        const keep = { cfi: m.cfi, percent: m.percent, posAt: m.posAt };
+        Object.assign(m, Cloud.fromRow(data, m), keep);
+      }
+      if (data.cfi && data.cfi !== m.cfi && remoteAt > new Date(m.posAt || 0)) {
+        m.cfi = data.cfi; m.percent = data.percent || 0; m.posAt = data.updated_at; this.jumpRemote(data.cfi);
+      }
+      await DB.put('meta', m);
+      if (marksChanged) this.refreshMarks();
+      if (!Marks.same(bm, data.bookmarks || []) || !Marks.same(hl, data.highlights || [])) Cloud.pushMeta(m); // qui ci sono segni che l'altro non ha
+      this.updateBars();
+    } catch (e) { console.warn('syncRemote', e); }
+  },
   saveCloud: debounce(function () { if (Reader.meta) Cloud.pushMeta(Reader.meta); }, 8000),
   async persist() { this.saveLocal.flush(); await sleep(30); if (this.meta) await Cloud.pushMeta(this.meta); },
 
   async close() {
+    this.closing = true;
     TTS.stop(); Sheet.close(); this.hideSelBar(); $('#chapterEnd').hidden = true;
     await Player.stop();
     await this.persist();
@@ -1319,12 +1406,12 @@ const Reader = {
   bookmarkHere() {
     if (!this.loc || !this.meta) return null;
     const cfi = new ePub.CFI(); const s = this.loc.start.cfi, e = this.loc.end.cfi;
-    return (this.meta.bookmarks || []).find(b => { try { return cfi.compare(b.cfi, s) >= 0 && cfi.compare(b.cfi, e) <= 0; } catch (x) { return false; } });
+    return Marks.live(this.meta.bookmarks).find(b => { try { return cfi.compare(b.cfi, s) >= 0 && cfi.compare(b.cfi, e) <= 0; } catch (x) { return false; } });
   },
   async toggleBookmark() {
     if (!this.loc) return;
     const ex = this.bookmarkHere();
-    if (ex) this.meta.bookmarks = this.meta.bookmarks.filter(b => b !== ex);
+    if (ex) this.meta.bookmarks = Marks.remove(this.meta.bookmarks, ex.id);
     else {
       let excerpt = '';
       try { const rg = await this.book.getRange(this.loc.start.cfi); excerpt = rg ? unshy((rg.startContainer.textContent || '').slice(rg.startOffset, rg.startOffset + 100)).trim() : ''; } catch (e) { }
@@ -1335,7 +1422,7 @@ const Reader = {
     this.updateBars(); toast(ex ? 'Segnalibro rimosso' : 'Segnalibro aggiunto', 1500);
   },
   drawHighlights() {
-    for (const hl of this.meta.highlights || []) this.addHlAnnotation(hl);
+    for (const hl of Marks.live(this.meta.highlights)) this.addHlAnnotation(hl);
   },
   addHlAnnotation(hl) {
     try {
@@ -1726,16 +1813,16 @@ const Panels = {
       const m = Reader.meta;
       body.append(h('div', { class: 'section-title' }, 'Segnalibri'));
       const ul1 = h('ul', { class: 'list' });
-      const bms = (m.bookmarks || []).slice().sort((a, b) => new ePub.CFI().compare(a.cfi, b.cfi));
+      const bms = Marks.live(m.bookmarks).sort((a, b) => new ePub.CFI().compare(a.cfi, b.cfi));
       if (!bms.length) ul1.append(h('li', null, h('div', { class: 'li muted' }, 'Nessun segnalibro. Tocca la linguetta in alto a destra della pagina.')));
       bms.forEach(b => ul1.append(h('li', null, h('div', { class: 'li' },
         h('button', { class: 'grow', style: { textAlign: 'left' }, onclick: () => Reader.goTo(b.cfi) },
           h('div', { class: 'ttl' }, b.label || 'Segnalibro'), h('div', { class: 'sub' }, (b.excerpt ? '«' + b.excerpt + '…» ' : '') + (b.percent != null ? Math.round(b.percent * 100) + '%' : ''))),
-        h('button', { class: 'icon-btn', 'aria-label': 'Elimina', onclick: () => { m.bookmarks = m.bookmarks.filter(x => x.id !== b.id); m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Reader.updateBars(); Sheet.refresh(); } }, icon('trash'))))));
+        h('button', { class: 'icon-btn', 'aria-label': 'Elimina', onclick: () => { m.bookmarks = Marks.remove(m.bookmarks, b.id); m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Reader.updateBars(); Sheet.refresh(); } }, icon('trash'))))));
       body.append(ul1);
       body.append(h('div', { class: 'section-title' }, 'Evidenziazioni e note'));
       const ul2 = h('ul', { class: 'list' });
-      const hls = (m.highlights || []).slice().sort((a, b) => new ePub.CFI().compare(a.cfi, b.cfi));
+      const hls = Marks.live(m.highlights).sort((a, b) => new ePub.CFI().compare(a.cfi, b.cfi));
       if (!hls.length) ul2.append(h('li', null, h('div', { class: 'li muted' }, 'Tieni premuto sul testo per evidenziare o aggiungere una nota.')));
       hls.forEach(x => ul2.append(h('li', null, h('button', { onclick: () => this.highlight(x.id, true) },
         h('span', { class: 'grow' }, h('div', { class: 'ttl result-ex' }, '«' + x.text.slice(0, 160) + (x.text.length > 160 ? '…' : '') + '»'),
@@ -1744,14 +1831,14 @@ const Panels = {
     });
   },
   highlight(id, push) {
-    const m = Reader.meta; const x = m.highlights.find(y => y.id === id); if (!x) return;
+    const m = Reader.meta; const x = Marks.live(m.highlights).find(y => y.id === id); if (!x) return;
     const render = body => {
       body.append(h('div', { class: 'prose', style: { borderLeft: '3px solid #f5c542', paddingLeft: '12px', marginBottom: '14px' } }, x.text));
       if (x.note) body.append(h('p', null, icon('pencil'), ' ' + x.note));
       body.append(h('div', { class: 'row', style: { justifyContent: 'flex-start' } },
         h('button', { class: 'btn primary', onclick: () => Reader.goTo(x.cfi) }, 'Vai al testo'),
-        h('button', { class: 'btn ghost', onclick: async () => { const n = await Dialog.prompt('Nota', x.note || '', { multiline: true }); if (n === null) return; x.note = n; m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Sheet.refresh(); } }, x.note ? 'Modifica nota' : 'Aggiungi nota'),
-        h('button', { class: 'btn ghost', onclick: () => { try { Reader.rendition.annotations.remove(x.cfi, 'highlight'); } catch (e) { } m.highlights = m.highlights.filter(y => y.id !== id); m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Sheet.stack.length > 1 ? (Sheet.back(), Sheet.refresh()) : Sheet.close(); } }, 'Elimina')));
+        h('button', { class: 'btn ghost', onclick: async () => { const n = await Dialog.prompt('Nota', x.note || '', { multiline: true }); if (n === null) return; x.note = n; x.at = nowISO(); m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Sheet.refresh(); } }, x.note ? 'Modifica nota' : 'Aggiungi nota'),
+        h('button', { class: 'btn ghost', onclick: () => { try { Reader.rendition.annotations.remove(x.cfi, 'highlight'); } catch (e) { } m.highlights = Marks.remove(m.highlights, id); m.updatedAt = nowISO(); DB.put('meta', m); Reader.saveCloud(); Sheet.stack.length > 1 ? (Sheet.back(), Sheet.refresh()) : Sheet.close(); } }, 'Elimina')));
     };
     if (push && Sheet.isOpen()) Sheet.push('Evidenziazione', render); else Sheet.open('Evidenziazione', render);
   },
@@ -2090,9 +2177,12 @@ function bind() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { if (Reader.meta) Reader.persist(); }
-    else if ($('#reader').hidden) Cloud.syncAll();
+    else if ($('#reader').hidden) Cloud.syncAll(); else Reader.syncRemote();
   });
   window.addEventListener('online', () => { Cloud.badge(); Cloud.syncAll(); });
+  // computer: tornando sulla finestra (anche se non era nascosta) si riprende posizione e segni dall'altro dispositivo
+  let lastFocusSync = 0;
+  window.addEventListener('focus', () => { if (Date.now() - lastFocusSync < 10000) return; lastFocusSync = Date.now(); if (!$('#reader').hidden) Reader.syncRemote(); });
   window.addEventListener('offline', () => Cloud.badge());
 }
 
