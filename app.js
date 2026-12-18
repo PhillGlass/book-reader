@@ -391,6 +391,10 @@ const Companion = {
         merged.versions = [...vers.values()].sort((a, b) => Number(a.from || 1) - Number(b.from || 1));
         const fa = [old.first_appearance, e.first_appearance].filter(x => x != null).map(Number);
         if (fa.length) merged.first_appearance = Math.min(...fa);
+        // fusioni con altre schede: si sommano per "from" (stesso "from" → vince il pacchetto nuovo)
+        const mg = new Map();
+        for (const x of [...Companion.mergeList(old.merge), ...Companion.mergeList(e.merge)]) mg.set(x.from, x);
+        if (mg.size) merged.merge = [...mg.values()].sort((a, b) => a.from - b.from); else delete merged.merge;
         m.set(e.id, merged);
       }
       out.entities = [...m.values()];
@@ -439,8 +443,14 @@ const Companion = {
         .filter(n => n.text);
       if (!names.length) names.push({ text: e.id, from: first, match: false });
       if (versions[0].from !== first) warnings.push(`«${e.id}»: la prima versione parte dal cap. ${versions[0].from} ma first_appearance è ${first}`);
-      data.entities.push({ id: e.id, type: (e.type || 'altro').toLowerCase(), first, names, versions, match: e.match !== false });
+      data.entities.push({ id: e.id, type: (e.type || 'altro').toLowerCase(), first, names, versions, match: e.match !== false, merge: this.mergeList(e.merge) });
     }
+    const byId = new Map(data.entities.map(e => [e.id, e]));
+    for (const e of data.entities) e.merge = e.merge.filter(x => {
+      if (x.into === e.id || !byId.has(x.into)) { warnings.push(`«${e.id}»: "merge" verso una scheda che non esiste (${x.into})`); return false; }
+      return true;
+    });
+    data.byId = byId;
     return { data, warnings };
   },
 
@@ -458,7 +468,33 @@ const Companion = {
   dispose(comp) { if (comp) for (const u of comp.urls.values()) URL.revokeObjectURL(u); },
 
   /* ---- regole anti-spoiler: tutto dipende da readUpTo ---- */
-  visible(e, R) { return e.first <= R && e.versions.some(v => v.from <= R); },
+  /** "merge": { into, from, until } o un elenco di questi. Dal capitolo "from" (e fino a "until" escluso, se c'è)
+      la scheda confluisce in "into": il lettore crede (o ha scoperto) che siano la stessa entità. */
+  mergeList(m) {
+    return (Array.isArray(m) ? m : m ? [m] : []).filter(x => x && x.into && x.from)
+      .map(x => ({ into: String(x.into), from: Number(x.from), until: x.until != null ? Number(x.until) : null }))
+      .sort((a, b) => a.from - b.from);
+  },
+  /** scheda in cui "e" è confluita al capitolo R (diretta), oppure null */
+  mergedInto(e, R) { const x = (e.merge || []).find(x => x.from <= R && (x.until == null || R < x.until)); return x ? x.into : null; },
+  /** scheda in cui si arriva seguendo le fusioni attive al capitolo R (catene comprese; un ciclo si ferma) */
+  resolve(data, id, R) {
+    const seen = new Set([id]); let cur = id;
+    for (;;) {
+      const e = data.byId && data.byId.get(cur); const nx = e && this.mergedInto(e, R);
+      if (!nx || seen.has(nx)) return cur;
+      seen.add(nx); cur = nx;
+    }
+  },
+  /** la scheda esiste e non è confluita in un'altra */
+  shown(e, R) { return e.first <= R && e.versions.some(v => v.from <= R); },
+  visible(e, R) { return this.shown(e, R) && !this.mergedInto(e, R); },
+  /** nomi di "e" più quelli delle schede confluite in "e" al capitolo R */
+  allNames(data, e, R) {
+    const out = [...this.names(e, R)];
+    for (const o of data.entities) if (o !== e && o.first <= R && this.mergedInto(o, R) && this.resolve(data, o.id, R) === e.id) out.push(...this.names(o, R));
+    return out;
+  },
   /** capitolo letto prima dell'ultimo gruppo segnato: «nuovo» = emerso dopo questo e fino a readUpTo */
   since(m) { const R = m.readUpTo || 0, P = m.prevReadUpTo; return P == null || P > R ? Math.max(0, R - 1) : P; },
   /** 'new' se la scheda è comparsa nell'ultimo gruppo di capitoli letti, 'upd' se è stata aggiornata, altrimenti null */
@@ -1238,13 +1274,17 @@ const Reader = {
     if (this._terms !== null) return this._terms;
     if (!this.comp || !this.meta) return (this._terms = false);
     const R = this.meta.readUpTo, items = [];
-    for (const e of this.comp.data.entities) {
-      if (!e.match || !Companion.visible(e, R)) continue;
+    const data = this.comp.data;
+    for (const e of data.entities) {
+      if (!e.match || !Companion.shown(e, R)) continue;
+      // una scheda confluita in un'altra: i suoi nomi portano alla scheda in cui è confluita
+      const id = Companion.mergedInto(e, R) ? Companion.resolve(data, e.id, R) : e.id;
+      if (id !== e.id && !Companion.visible(data.byId.get(id), R)) continue;
       for (const n of Companion.names(e, R)) {
         if (n.match === false || n.text.length < 2) continue;
-        items.push({ text: n.text, id: e.id });
+        items.push({ text: n.text, id });
         // "orchi" vale anche come "Orchi" a inizio frase (non il contrario: "Conca" ≠ "conca")
-        if (/^\p{Ll}/u.test(n.text)) items.push({ text: n.text.charAt(0).toUpperCase() + n.text.slice(1), id: e.id, variant: true });
+        if (/^\p{Ll}/u.test(n.text)) items.push({ text: n.text.charAt(0).toUpperCase() + n.text.slice(1), id, variant: true });
       }
     }
     if (!items.length) return (this._terms = false);
@@ -1810,7 +1850,7 @@ const Panels = {
           tabs.append(h('button', { class: this.cardsTab === t ? 'on' : '', onclick: () => { this.cardsTab = t; draw(); } }, l)));
         const q = search.value.trim().toLowerCase();
         ul.innerHTML = '';
-        pool.filter(e => (this.cardsTab === '*' || e.type === this.cardsTab) && (!q || Companion.names(e, R).some(n => n.text.toLowerCase().includes(q))))
+        pool.filter(e => (this.cardsTab === '*' || e.type === this.cardsTab) && (!q || Companion.allNames(comp.data, e, R).some(n => n.text.toLowerCase().includes(q))))
           .map(e => ({ e, name: Companion.displayName(e, R), v: Companion.version(e, R), c: chg.get(e.id) }))
           .sort((a, b) => a.name.localeCompare(b.name, 'it'))
           .forEach(({ e, name, v, c }) => {
@@ -1830,6 +1870,7 @@ const Panels = {
   async card(id, push) {
     const comp = Reader.comp; if (!comp) return;
     const R = Reader.meta.readUpTo;
+    id = Companion.resolve(comp.data, id, R); // una scheda confluita porta a quella in cui è confluita
     const e = comp.data.entities.find(x => x.id === id);
     if (!e || !Companion.visible(e, R)) { toast('Scheda non disponibile'); return; }
     const v = Companion.version(e, R), name = Companion.displayName(e, R);
@@ -1839,7 +1880,7 @@ const Panels = {
       if (img) box.append(h('img', { class: 'hero', src: img, alt: name, onclick: () => lightbox(img) }));
       box.append(h('h3', null, name));
       box.append(h('div', { class: 'kind' }, `${Companion.typeSingular(e.type)} · compare dal cap. ${e.first}` + (v.from > e.first ? ` · aggiornata al cap. ${v.from}` : '')));
-      const others = Companion.names(e, R).map(n => n.text).filter(t => t !== name);
+      const others = [...new Set(Companion.allNames(comp.data, e, R).map(n => n.text))].filter(t => t !== name);
       if (others.length) box.append(h('div', { class: 'aliases' }, 'Anche: ' + others.join(', ')));
       if (v.fields && typeof v.fields === 'object') {
         const dl = h('ul', { class: 'list', style: { marginBottom: '12px' } });
@@ -1856,7 +1897,7 @@ const Panels = {
     const comp = Reader.comp; if (!comp) { toast('Nessun pacchetto caricato per questo libro'); return; }
     const R = Reader.meta.readUpTo, q = text.toLowerCase().trim();
     if (!q) return;
-    const hits = comp.data.entities.filter(e => Companion.visible(e, R) && Companion.names(e, R).some(n => { const t = n.text.toLowerCase(); return t === q || t.includes(q) || q.includes(t); }));
+    const hits = comp.data.entities.filter(e => Companion.visible(e, R) && Companion.allNames(comp.data, e, R).some(n => { const t = n.text.toLowerCase(); return t === q || t.includes(q) || q.includes(t); }));
     if (!hits.length) { toast(`Nessuna scheda disponibile per «${text.slice(0, 40)}»`); return; }
     if (hits.length === 1) { this.card(hits[0].id); return; }
     Sheet.open('Schede trovate', body => {
@@ -2113,6 +2154,8 @@ ${chapters.map(c => `   ${c.n}. ${c.title}  [href: ${c.href}]`).join('\n')}
 10. "id": minuscolo, senza spazi né accenti (es. "bilbo", "gran-burrone"), sempre lo stesso anche tra file o blocchi diversi.
 11. Testo semplice; puoi usare **grassetto** e *corsivo*; separa i paragrafi con una riga vuota.
 12. Non inserire riferimenti a immagini o file audio.
+13. Ogni versione è CUMULATIVA: contiene tutta la storia dell'entità fino al suo capitolo "from" (le tappe vecchie si possono condensare, non cancellare), più le novità. Si toglie solo ciò che il testo smentisce.
+14. Due entità che il lettore crede distinte (es. «il killer» e Guido Ferri): due schede. Quando il libro presenta come CERTO che sono la stessa (lo afferma il narratore, una confessione, una prova definitiva), aggiungi alla scheda che scompare "merge": { "into": "id-dell-altra", "from": N } e scrivi nell'altra una versione dal capitolo N che unisce le due storie. Ipotesi, sospetti e indizi NON bastano: scrivili solo come tali nel testo. Se più avanti la certezza viene smentita al capitolo M, usa "merge": [{ "into": "...", "from": N, "until": M }] e scrivi in entrambe le schede una versione dal capitolo M. La scheda fusa non ha versioni tra N e M, e i suoi nomi non vanno copiati nell'altra.
 `;
   },
   /** Prompt per Claude: lavora direttamente sull'EPUB allegato e consegna un unico file verificato. */
