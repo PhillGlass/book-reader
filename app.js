@@ -168,6 +168,27 @@ const Cloud = {
     else { const [ic, txt] = state === 'error' ? ['cloud-x', 'errore sync'] : state === 'syncing' ? ['refresh', 'sincronizzo…'] : navigator.onLine ? ['cloud-check', 'sincronizzato'] : ['cloud-off', 'offline']; b.replaceChildren(icon(ic), ' ' + txt); }
   },
   path(id, name) { return `${this.user.id}/${id}/${name}`; },
+  /** nome unico per ogni caricamento: se un file viene sostituito, cambia il percorso e gli altri dispositivi se ne accorgono */
+  stamp() { return Date.now().toString(36); },
+  /**
+   * File di un libro (pacchetto, audio): usa la copia sul dispositivo se corrisponde a quella nel cloud,
+   * altrimenti scarica quella nuova. m.localFiles (solo locale) ricorda quale versione del cloud è salvata qui.
+   * Restituisce { blob, fresh, replaced } (fresh = appena scaricato; replaced = c'era una versione vecchia).
+   */
+  async cached(m, key, remotePath, onDownload) {
+    const local = await DB.get('files', m.id + ':' + key);
+    const have = (m.localFiles || {})[key];
+    if (local && (!remotePath || have === remotePath || !this.user || !navigator.onLine)) return { blob: local, fresh: false };
+    if (!remotePath || !this.user) return { blob: local || null, fresh: false };
+    try {
+      if (onDownload) onDownload();
+      const blob = await this.download(remotePath);
+      await DB.put('files', blob, m.id + ':' + key);
+      m.localFiles = { ...(m.localFiles || {}), [key]: remotePath };
+      const saved = await DB.get('meta', m.id); if (saved) { saved.localFiles = m.localFiles; await DB.put('meta', saved); }
+      return { blob, fresh: true, replaced: !!local };
+    } catch (e) { console.warn('download', remotePath, e); return { blob: local || null, fresh: false }; }
+  },
 
   async upload(path, blob) {
     const { error } = await this.sb.storage.from('books').upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
@@ -245,14 +266,15 @@ const Cloud = {
       const blob = await DB.get('files', m.id + ':companion');
       if (blob) {
         const ext = (m.companionName || '').toLowerCase().endsWith('.json') ? 'json' : 'zip';
-        const p = this.path(m.id, 'companion.' + ext); await this.upload(p, blob); m.companionPath = p;
+        const p = this.path(m.id, `companion-${this.stamp()}.${ext}`); await this.upload(p, blob); m.companionPath = p;
+        m.localFiles = { ...(m.localFiles || {}), companion: p };
       }
     }
     for (const [key, a] of Object.entries(m.audio || {})) {
       if (a.path || a.localOnly) continue;
       const blob = await DB.get('files', m.id + ':audio:' + key);
       if (!blob) continue;
-      try { const p = this.path(m.id, 'audio/' + a.name); await this.upload(p, blob); a.path = p; }
+      try { const p = this.path(m.id, `audio/${this.stamp()}-${a.name}`); await this.upload(p, blob); a.path = p; m.localFiles = { ...(m.localFiles || {}), ['audio:' + key]: p }; }
       catch (e) { console.warn('upload audio', a.name, e); if (/size|large|413|exceed/i.test(e.message || '')) a.localOnly = true; }
     }
   },
@@ -905,7 +927,7 @@ const Library = {
       if (zip) { zip.file(entry || 'companion.json', JSON.stringify(base, null, 1)); blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' }); name = 'companion.zip'; }
       else { blob = new Blob([JSON.stringify(base, null, 1)], { type: 'application/json' }); name = 'companion.json'; }
       await DB.put('files', blob, meta.id + ':companion');
-      if (meta.companionPath && Cloud.user && meta.companionName !== name) Cloud.removeFiles([meta.companionPath]).catch(() => {});
+      if (meta.companionPath && Cloud.user) Cloud.removeFiles([meta.companionPath]).catch(() => {}); // il nuovo avrà un percorso nuovo
       meta.hasCompanion = true; meta.companionName = name; meta.companionPath = null; meta.updatedAt = nowISO();
       if (data.chapters.length) meta.chapterCount = data.chapters.length;
       await DB.put('meta', meta);
@@ -1107,10 +1129,9 @@ const Reader = {
 
   async reloadCompanion(meta, silent) {
     Companion.dispose(this.comp); this.comp = null; this._terms = null;
-    let blob = await DB.get('files', meta.id + ':companion');
-    if (!blob && meta.companionPath && Cloud.user) {
-      try { blob = await Cloud.download(meta.companionPath); await DB.put('files', blob, meta.id + ':companion'); } catch (e) { console.warn(e); }
-    }
+    // se su un altro dispositivo il pacchetto è stato sostituito, qui si scarica quello nuovo
+    const { blob, replaced } = await Cloud.cached(meta, 'companion', meta.companionPath);
+    if (replaced) toast('Riassunti e schede aggiornati dall\'altro dispositivo', 3000);
     if (blob) {
       try { this.comp = await Companion.load(blob, meta.companionName); }
       catch (e) { toast('Pacchetto non leggibile: ' + e.message, 5000); }
@@ -1420,8 +1441,9 @@ const Reader = {
       m.bookmarks = bm; m.highlights = hl;
       const remoteAt = new Date(data.updated_at);
       if (remoteAt > new Date(m.updatedAt) && !m.dirty) { // altri campi (capitoli letti, audio…) più recenti altrove
-        const keep = { cfi: m.cfi, percent: m.percent, posAt: m.posAt };
+        const keep = { cfi: m.cfi, percent: m.percent, posAt: m.posAt }, oldComp = m.companionPath;
         Object.assign(m, Cloud.fromRow(data, m), keep);
+        if (m.companionPath && m.companionPath !== oldComp) { await this.reloadCompanion(m); if (Sheet.isOpen()) Sheet.refresh(); }
       }
       if (data.cfi && data.cfi !== m.cfi && remoteAt > new Date(m.posAt || 0)) {
         m.cfi = data.cfi; m.percent = data.percent || 0; m.posAt = data.updated_at; this.jumpRemote(data.cfi);

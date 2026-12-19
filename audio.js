@@ -55,21 +55,19 @@ const AudioLib = {
   },
   forget(bookId, key) { const k = bookId + ':' + key; if (this.urls.has(k)) { URL.revokeObjectURL(this.urls.get(k)); this.urls.delete(k); } },
   async url(meta, key) {
-    let blob = await DB.get('files', meta.id + ':audio:' + key);
-    if (!blob) {
-      const a = meta.audio && meta.audio[key];
-      if (!a || !a.path || !Cloud.user) throw new Error(a && a.localOnly ? 'questo audio è solo sul dispositivo dove è stato caricato' : 'audio non disponibile su questo dispositivo');
-      toast('Scarico l\'audio…', 30000);
-      blob = await Cloud.download(a.path); await DB.put('files', blob, meta.id + ':audio:' + key);
-      $('#toast').hidden = true;
-    }
+    const a = meta.audio && meta.audio[key];
+    let downloading = false;
+    // se l'audio è stato sostituito su un altro dispositivo, qui si scarica quello nuovo
+    const { blob, fresh } = await Cloud.cached(meta, 'audio:' + key, a && a.path, () => { downloading = true; toast('Scarico l\'audio…', 30000); });
+    if (downloading) $('#toast').hidden = true;
+    if (!blob) throw new Error(a && a.localOnly ? 'questo audio è solo sul dispositivo dove è stato caricato' : 'audio non disponibile su questo dispositivo');
+    if (fresh) this.forget(meta.id, key);
     return this.objUrl(meta.id, key, blob);
   },
   async fresh(meta) { return (await DB.get('meta', meta.id)) || meta; },
   async comp(meta) {
     if (Reader.meta && Reader.meta.id === meta.id && Reader.comp) return Reader.comp;
-    let blob = await DB.get('files', meta.id + ':companion');
-    if (!blob && meta.companionPath && Cloud.user) { try { blob = await Cloud.download(meta.companionPath); await DB.put('files', blob, meta.id + ':companion'); } catch (e) { } }
+    const { blob } = await Cloud.cached(meta, 'companion', meta.companionPath);
     if (!blob) return null;
     try { return await Companion.load(blob, meta.companionName); } catch (e) { return null; }
   },
@@ -231,7 +229,7 @@ const AudioLib = {
       if (dur == null) dur = await this.duration(stored);
       const old = meta.audio[key];
       const name = this.stdName(key, max, ext);
-      if (old && old.path && old.name !== name) oldPaths.push(old.path);
+      if (old && old.path) oldPaths.push(old.path); // il nuovo avrà un percorso nuovo nel cloud
       this.forget(meta.id, key);
       await DB.put('files', stored, meta.id + ':audio:' + key);
       const localOnly = stored.size > this.MAX_CLOUD;
