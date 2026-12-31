@@ -65,6 +65,8 @@ const DB = (() => {
     put: (s, v, k) => run(s, 'readwrite', st => (k === undefined ? st.put(v) : st.put(v, k))),
     del: (s, k) => run(s, 'readwrite', st => st.delete(k)),
     all: s => run(s, 'readonly', st => st.getAll()),
+    /** elimina tutte le chiavi che iniziano con prefix (es. tutti i file di un libro) */
+    delPrefix: (s, prefix) => run(s, 'readwrite', st => st.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))),
   };
 })();
 
@@ -198,10 +200,15 @@ const Cloud = {
     const { data, error } = await this.sb.storage.from('books').download(path);
     if (error) throw error; return data;
   },
+  /** Elimina file dal cloud. Se non si può adesso (offline, non collegati, errore) li mette in coda e riprova alla prossima sincronizzazione. */
   async removeFiles(paths) {
-    paths = paths.filter(Boolean); if (!paths.length) return;
-    await this.sb.storage.from('books').remove(paths);
+    paths = (paths || []).filter(Boolean); if (!paths.length) return;
+    const queue = add => { try { const q = JSON.parse(localStorage.getItem('br_pending_files') || '[]'); localStorage.setItem('br_pending_files', JSON.stringify([...new Set([...q, ...add])])); } catch (e) { } };
+    if (!this.user || !navigator.onLine) { queue(paths); return; }
+    try { const { error } = await this.sb.storage.from('books').remove(paths); if (error) throw error; }
+    catch (e) { console.warn('rimozione file', e); queue(paths); }
   },
+  pendingDeletes() { try { return JSON.parse(localStorage.getItem('br_pending_del') || '[]'); } catch (e) { return []; } },
 
   toRow(m) {
     return {
@@ -278,23 +285,35 @@ const Cloud = {
       catch (e) { console.warn('upload audio', a.name, e); if (/size|large|413|exceed/i.test(e.message || '')) a.localOnly = true; }
     }
   },
+  /** Elimina il libro dal cloud: riga, EPUB, pacchetto e audio. Resta in coda finché non riesce (anche offline). */
   async deleteBook(m) {
-    const paths = [m.epubPath, m.companionPath, ...Object.values(m.audio || {}).map(a => a.path)];
-    if (!this.user) { const q = JSON.parse(localStorage.getItem('br_pending_del') || '[]'); q.push({ id: m.id, paths }); localStorage.setItem('br_pending_del', JSON.stringify(q)); return; }
-    try {
-      await this.sb.from('books').delete().eq('id', m.id);
-      await this.removeFiles(paths);
-    } catch (e) { console.warn(e); }
+    const paths = [m.epubPath, m.companionPath, ...Object.values(m.audio || {}).map(a => a.path)].filter(Boolean);
+    const q = this.pendingDeletes().filter(d => d.id !== m.id); q.push({ id: m.id, paths });
+    localStorage.setItem('br_pending_del', JSON.stringify(q));
+    if (this.user && navigator.onLine) await this.flushDeletes();
+  },
+  async flushDeletes() {
+    const left = [];
+    for (const d of this.pendingDeletes()) {
+      try {
+        const { error } = await this.sb.from('books').delete().eq('id', d.id); if (error) throw error;
+        await this.removeFiles(d.paths || []);
+      } catch (e) { console.warn('eliminazione', d.id, e); left.push(d); }
+    }
+    left.length ? localStorage.setItem('br_pending_del', JSON.stringify(left)) : localStorage.removeItem('br_pending_del');
+    try { // file rimasti da eliminare (sostituiti o rimossi quando non si poteva)
+      const files = JSON.parse(localStorage.getItem('br_pending_files') || '[]');
+      if (files.length) { localStorage.removeItem('br_pending_files'); await this.removeFiles(files); }
+    } catch (e) { }
   },
 
   async syncAll() {
     if (!this.user || this.syncing || !navigator.onLine) return;
     this.syncing = true; this.badge('syncing');
     try {
-      // cancellazioni fatte offline
-      const pend = JSON.parse(localStorage.getItem('br_pending_del') || '[]');
-      for (const d of pend) { await this.sb.from('books').delete().eq('id', d.id); await this.removeFiles(d.paths || []); }
-      localStorage.removeItem('br_pending_del');
+      // cancellazioni rimaste in sospeso (offline o non riuscite)
+      await this.flushDeletes();
+      const deleting = new Set(this.pendingDeletes().map(d => d.id));
 
       const { data: rows, error } = await this.sb.from('books').select('*');
       if (error) throw error;
@@ -303,6 +322,7 @@ const Cloud = {
       const openId = Reader.meta && Reader.meta.id;
       for (const r of rows) {
         const l = map.get(r.id); map.delete(r.id);
+        if (deleting.has(r.id)) continue; // eliminato qui, la cancellazione nel cloud non è ancora riuscita: non farlo ricomparire
         if (!l) { await DB.put('meta', this.fromRow(r)); continue; }
         const remoteNewer = new Date(r.updated_at) > new Date(l.updatedAt);
         if (r.id === openId) continue; // il libro aperto si aggiorna con Reader.syncRemote
@@ -312,7 +332,7 @@ const Cloud = {
       for (const l of map.values()) {
         if (l.epubPath) { // era sul cloud ed è stato eliminato da un altro dispositivo
           if (l.id === openId) continue;
-          await DB.del('meta', l.id); await DB.del('files', l.id + ':epub'); await DB.del('files', l.id + ':companion');
+          await Library.purgeLocal(l.id);
         } else await this.pushMeta(l);
       }
       await this.pullPrefs();
@@ -927,7 +947,7 @@ const Library = {
       if (zip) { zip.file(entry || 'companion.json', JSON.stringify(base, null, 1)); blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' }); name = 'companion.zip'; }
       else { blob = new Blob([JSON.stringify(base, null, 1)], { type: 'application/json' }); name = 'companion.json'; }
       await DB.put('files', blob, meta.id + ':companion');
-      if (meta.companionPath && Cloud.user) Cloud.removeFiles([meta.companionPath]).catch(() => {}); // il nuovo avrà un percorso nuovo
+      if (meta.companionPath) Cloud.removeFiles([meta.companionPath]); // il nuovo avrà un percorso nuovo
       meta.hasCompanion = true; meta.companionName = name; meta.companionPath = null; meta.updatedAt = nowISO();
       if (data.chapters.length) meta.chapterCount = data.chapters.length;
       await DB.put('meta', meta);
@@ -961,7 +981,7 @@ const Library = {
   async removeCompanion(meta) {
     if (!(await Dialog.confirm('Rimuovere il pacchetto?', 'Riassunti e schede di questo libro verranno rimossi. Il libro e i progressi restano.', 'Rimuovi', 'danger'))) return;
     await DB.del('files', meta.id + ':companion');
-    if (Cloud.user && meta.companionPath) Cloud.removeFiles([meta.companionPath]).catch(() => {});
+    if (meta.companionPath) Cloud.removeFiles([meta.companionPath]);
     meta.hasCompanion = false; meta.companionName = null; meta.companionPath = null; meta.updatedAt = nowISO();
     await DB.put('meta', meta); Cloud.pushMeta(meta);
     if (Reader.meta && Reader.meta.id === meta.id) await Reader.reloadCompanion(meta);
@@ -985,9 +1005,15 @@ const Library = {
   },
   async del(b) {
     if (!(await Dialog.confirm('Eliminare il libro?', `«${b.title}» verrà eliminato da tutti i tuoi dispositivi, insieme a progressi, segni e pacchetto. Non si può annullare.`, 'Elimina', 'danger'))) return;
-    await DB.del('meta', b.id); await DB.del('files', b.id + ':epub'); await DB.del('files', b.id + ':companion'); await DB.del('kv', b.id + ':loc');
-    for (const key of Object.keys(b.audio || {})) await DB.del('files', b.id + ':audio:' + key);
+    await this.purgeLocal(b.id);
     Cloud.deleteBook(b); Sheet.close(); this.render(); toast('Libro eliminato');
+  },
+  /** toglie dal dispositivo tutto ciò che riguarda un libro: dati, EPUB, pacchetto, audio, posizioni calcolate */
+  async purgeLocal(id) {
+    await DB.del('meta', id);
+    await DB.delPrefix('files', id + ':');
+    await DB.delPrefix('kv', id + ':');
+    try { AudioLib.forgetBook && AudioLib.forgetBook(id); } catch (e) { }
   },
 };
 

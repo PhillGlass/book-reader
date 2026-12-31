@@ -53,6 +53,7 @@ const AudioLib = {
     if (!this.urls.has(k)) this.urls.set(k, URL.createObjectURL(blob));
     return this.urls.get(k);
   },
+  forgetBook(bookId) { for (const [k, u] of [...this.urls]) if (k.startsWith(bookId + ':')) { URL.revokeObjectURL(u); this.urls.delete(k); } },
   forget(bookId, key) { const k = bookId + ':' + key; if (this.urls.has(k)) { URL.revokeObjectURL(this.urls.get(k)); this.urls.delete(k); } },
   async url(meta, key) {
     const a = meta.audio && meta.audio[key];
@@ -240,7 +241,7 @@ const AudioLib = {
     if (wake) wake.release().catch(() => {});
     meta.updatedAt = nowISO(); await DB.put('meta', meta);
     if (Reader.meta && Reader.meta.id === meta.id) Reader.meta.audio = meta.audio;
-    if (oldPaths.length && Cloud.user) Cloud.removeFiles(oldPaths).catch(() => {});
+    if (oldPaths.length) Cloud.removeFiles(oldPaths);
     $('#toast').hidden = true;
     this.report(ok, bad, notes);
     if (Sheet.isOpen()) Sheet.refresh();
@@ -267,7 +268,7 @@ const AudioLib = {
     }
     meta.updatedAt = nowISO(); await DB.put('meta', meta);
     if (Reader.meta && Reader.meta.id === meta.id) Reader.meta.audio = meta.audio;
-    if (paths.length && Cloud.user) Cloud.removeFiles(paths).catch(e => console.warn(e));
+    if (paths.length) Cloud.removeFiles(paths);
     Cloud.pushMeta(meta); Library.render();
     if (Sheet.isOpen()) Sheet.refresh();
   },
