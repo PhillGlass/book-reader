@@ -66,6 +66,7 @@ const DB = (() => {
     del: (s, k) => run(s, 'readwrite', st => st.delete(k)),
     all: s => run(s, 'readonly', st => st.getAll()),
     /** elimina tutte le chiavi che iniziano con prefix (es. tutti i file di un libro) */
+    keys: s => run(s, 'readonly', st => st.getAllKeys()),
     delPrefix: (s, prefix) => run(s, 'readwrite', st => st.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))),
   };
 })();
@@ -1009,6 +1010,18 @@ const Library = {
     Cloud.deleteBook(b); Sheet.close(); this.render(); toast('Libro eliminato');
   },
   /** toglie dal dispositivo tutto ciò che riguarda un libro: dati, EPUB, pacchetto, audio, posizioni calcolate */
+  /** all'avvio: toglie dal dispositivo i file di libri che non ci sono più (eliminati con versioni precedenti dell'app) */
+  async purgeOrphans() {
+    try {
+      const ids = new Set((await DB.all('meta')).map(m => m.id));
+      let n = 0;
+      for (const store of ['files', 'kv']) for (const k of await DB.keys(store)) {
+        const id = String(k).split(':')[0];
+        if (id && !ids.has(id)) { await DB.del(store, k); n++; }
+      }
+      if (n) console.info(`pulizia: eliminati ${n} file di libri non più presenti`);
+    } catch (e) { console.warn('pulizia', e); }
+  },
   async purgeLocal(id) {
     await DB.del('meta', id);
     await DB.delPrefix('files', id + ':');
@@ -2354,6 +2367,7 @@ function installHint() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
   Cloud.init();
   hydrateIcons();
+  await Library.purgeOrphans();
   await Library.render();
   // se l'app è stata chiusa mentre si leggeva, riapre lo stesso libro all'ultima pagina vista
   let last = null; try { last = localStorage.getItem('br_last_open'); } catch (e) {}
